@@ -4,8 +4,7 @@
 
 终端一保持运行，终端二正常使用 CLI：
 
-```powershell
-cd E:\AgentIndicator
+```sh
 npm start
 # 另一终端：
 codex
@@ -25,8 +24,9 @@ codex
 
 CLI 生命周期 hook → `scripts/codex-hook.mjs` → loopback HTTP → Node bridge →
 既有 `agent.event` → 硬件。状态协议为 `bridge.hello` 和 `agent.event`；设备控制另有
-`device.hello`、`device.command` 和 `device.command.ack`，只携带命令 ID 与动作，不携带
-prompt、回答或审批内容。
+`device.hello`、`device.command` 和 `device.command.ack`，只携带命令 ID 与固定动作，不携带
+prompt、回答或审批内容。坐姿监控只能发送 `posture-reminder` 动作，照片、关键点、分类值和
+语音文本都不会进入 bridge 或设备协议。
 本机已有 Codex daemon 时，后台另外通过本地 Unix socket 只读查询绑定会话的运行状态，
 并从现有 transcript 增量提取异步问题卡片/用户回复事件；两者共同决定是否真正等待用户。
 
@@ -62,11 +62,10 @@ CLI hook 超时配置为 2 秒。Windows 本地身份查询是同步适配器，
 | 绑定 CLI 真实进程退出                  | thread.idle / idle，释放会话                            |
 
 thinking 表示当前处理阶段，不读取内部推理。editing 表示工具开始，不保证写入成功。
-当前固件 `2026.10.26-r1` 沿用问号落地动画与审批音，并在新的 `turn.completed` 时播放一次 iOS 确认“叮咚”。重复通知和历史重连快照不补播声音，见 [问号动画](permission-question-animation.md)、[审批提示音](approval-audio.md)与[Turn 完成音效](completion-audio.md)。
+固件使用问号落地动画与审批音，并在新的 `turn.completed` 时播放一次 iOS 确认“叮咚”。重复通知和历史重连快照不补播声音，见 [问号动画](permission-question-animation.md)、[审批提示音](approval-audio.md)与[Turn 完成音效](completion-audio.md)。
 Stop 仅表示响应停止，不保证任务成功。CLI 没有托管搜索或逐字输出的完整 hook，
 本来源不伪造 speaking/searching。命令非零退出不直接等同于整轮 error。
 
-2026-10-20 已修复审批结束后问号滞留及自动审批误报，见 [修复与实测](interaction-state-2026-10-20.md)。
 当前 Mac 上从已有 daemon 每 250ms 只读 `thread/read(includeTurns=false)`，
 只使用绑定会话的状态；显式 idle 会清除遗留工具活动并显示空闲，但不冒充成功，随后到达的
 Stop 仍可显示完成。不启动、恢复或接管会话，不响应审批/输入请求。
@@ -135,8 +134,6 @@ interactionObserver 显示 reading 时表示实时交互读取正常，waitingFo
 pendingApprovals 是未配对的 hook 记录数，不能单独判断是否还需要用户操作。
 cliObserver 显示 unbound（待活动）、watching（进程已验证）、unidentified、unsupported
 或 degraded。terminalObserver 单独描述 transcript 错误补充监听。
-此前 CLI 退出恢复验证及当前验收边界见 [接力说明](../HANDOFF.md)；
-当前固件烧录与回归见 [2026-10-12 记录](fix-validation-2026-10-12.md)。
 
 客户端数不含设备身份，不能区分浏览器和机器人，也不能证明 LCD 已绘制。
 bridge 每 30 秒 ping，未回应连接通常在 30–60 秒清理。
@@ -164,7 +161,7 @@ error 不因静默超时退回；新任务或 CLI 真实退出才能改变它。
 
 用户级文件位于 `CODEX_HOME/hooks.json`，未设置 `CODEX_HOME` 时位于用户目录的 `.codex/hooks.json`。
 项目级仅覆盖对应项目，用户级可接收其他项目 CLI 的通知。安装范围、信任和会话绑定
-均会影响机器人是否响应；换电脑的完整步骤见 [HANDOFF.md](../HANDOFF.md)。
+均会影响机器人是否响应。
 
 `AGENT_INDICATOR_DEBUG_EVENTS=1` 启用脱敏逐事件诊断。
 `npm run events:capture -- 60` 采集统一流。

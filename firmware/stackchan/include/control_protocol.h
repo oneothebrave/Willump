@@ -11,10 +11,25 @@ static constexpr const char* HELLO_KIND = "device.hello";
 static constexpr const char* COMMAND_KIND = "device.command";
 static constexpr const char* ACK_KIND = "device.command.ack";
 static constexpr const char* ACTION_POWEROFF = "poweroff";
+static constexpr const char* ACTION_POSTURE_REMINDER = "posture-reminder";
 }  // namespace ControlProtocol
+
+enum class ControlAction { None, PowerOff, PostureReminder };
+
+inline const char* controlActionName(ControlAction action) {
+  switch (action) {
+    case ControlAction::PowerOff:
+      return ControlProtocol::ACTION_POWEROFF;
+    case ControlAction::PostureReminder:
+      return ControlProtocol::ACTION_POSTURE_REMINDER;
+    default:
+      return "unknown";
+  }
+}
 
 struct ControlCommand {
   char id[ControlProtocol::MAX_COMMAND_ID_BYTES + 1] = {};
+  ControlAction action = ControlAction::None;
 };
 
 // Commands may be acknowledged again, but each accepted id executes at most once.

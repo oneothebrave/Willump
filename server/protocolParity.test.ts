@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { agentEventTypes, mapEventToState } from "../src/domain/agentStatus";
 import {
   DEVICE_COMMAND_ACTION_POWEROFF,
+  DEVICE_COMMAND_ACTION_POSTURE_REMINDER,
   DEVICE_COMMAND_ACK_KIND,
   DEVICE_COMMAND_KIND,
   DEVICE_HELLO_KIND,
@@ -33,12 +34,12 @@ test("firmware implements all and only the shared AgentEvent mappings", () => {
   }
 });
 
-test("default firmware build selects the production status client", () => {
+test("default firmware build selects the Willump runtime", () => {
   const ini = readFileSync(
     new URL("../firmware/stackchan/platformio.ini", import.meta.url),
     "utf8",
   );
-  assert.match(ini, /\[platformio\]\s+default_envs\s*=\s*status-client\s/);
+  assert.match(ini, /\[platformio\]\s+default_envs\s*=\s*willump-runtime\s/);
 });
 
 test("firmware control constants match the shared protocol", () => {
@@ -47,14 +48,15 @@ test("firmware control constants match the shared protocol", () => {
     "utf8",
   );
   assert.match(header, new RegExp(`VERSION = ${STATUS_PROTOCOL_VERSION};`));
-  assert.match(
-    header,
-    new RegExp(`MAX_COMMAND_ID_BYTES = ${MAX_DEVICE_COMMAND_ID_BYTES};`),
-  );
+  assert.match(header, new RegExp(`MAX_COMMAND_ID_BYTES = ${MAX_DEVICE_COMMAND_ID_BYTES};`));
   assert.match(header, new RegExp(`HELLO_KIND = "${DEVICE_HELLO_KIND}";`));
   assert.match(header, new RegExp(`COMMAND_KIND = "${DEVICE_COMMAND_KIND}";`));
   assert.match(header, new RegExp(`ACK_KIND = "${DEVICE_COMMAND_ACK_KIND}";`));
   assert.match(header, new RegExp(`ACTION_POWEROFF = "${DEVICE_COMMAND_ACTION_POWEROFF}";`));
+  assert.match(
+    header,
+    new RegExp(`ACTION_POSTURE_REMINDER = "${DEVICE_COMMAND_ACTION_POSTURE_REMINDER}";`),
+  );
 });
 
 test("device messages require the exact version, action, and bounded id", () => {
@@ -77,6 +79,14 @@ test("device messages require the exact version, action, and bounded id", () => 
   assert.equal(isDeviceHelloMessage(hello), true);
   assert.equal(isDeviceCommandMessage(command), true);
   assert.equal(isDeviceCommandAckMessage(ack), true);
+  assert.equal(
+    isDeviceCommandMessage({ ...command, action: DEVICE_COMMAND_ACTION_POSTURE_REMINDER }),
+    true,
+  );
+  assert.equal(
+    isDeviceCommandAckMessage({ ...ack, action: DEVICE_COMMAND_ACTION_POSTURE_REMINDER }),
+    true,
+  );
   assert.equal(isStatusMessage(hello), true);
   assert.equal(isStatusMessage(command), true);
   assert.equal(isStatusMessage(ack), true);

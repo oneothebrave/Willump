@@ -14,10 +14,6 @@ Codex CLI hooks
       └→ 可选的浏览器模拟器
 ```
 
-当前固件为 `2026.10.26-r1`。最新重启与头部动作验收见
-[docs/head-reboot-2026-10-26.md](docs/head-reboot-2026-10-26.md)。换电脑、本地设备文件和当前接力状态见
-[HANDOFF.md](HANDOFF.md)。
-
 ## 功能
 
 - 七种视觉状态：空闲、思考、执行、等待、完成、异常和离线。
@@ -156,8 +152,9 @@ Agent 状态本身不单独控制头部。bridge 连接期间，空闲、工作�
 版本 1 的设备协议包含 `bridge.hello`、`agent.event`、`device.hello`、`device.command` 和
 `device.command.ack`。事件类型定义在 [src/domain/agentStatus.ts](src/domain/agentStatus.ts)，
 传输格式定义在 [src/domain/statusProtocol.ts](src/domain/statusProtocol.ts)。bridge 只接受来自
-回环地址、且带有精确 `x-willump-control: poweroff` 头的 `POST /control/poweroff`；浏览器预检不会
-被接受。命令只发送给已注册的固件连接，不会缓存或在重连后重放。
+回环地址的 `POST /control/poweroff` 和 `POST /control/posture-reminder`，并要求与动作完全匹配的
+`x-willump-control` 头；浏览器预检不会被接受。设备命令只包含不透明 ID 和固定动作，只发送给
+已注册的固件连接，不会缓存或在重连后重放。
 
 ## 诊断
 
@@ -198,10 +195,9 @@ shared/                 hooks 注册表和平台适配器
 scripts/                启动、安装、诊断和采集工具
 src/                    浏览器模拟器和共享协议定义
 firmware/stackchan/      ESP32 固件、资源、表情渲染和头部控制
-docs/                   设计、安装、行为和验收记录
+docs/                   设计、安装和行为文档
 AGENTS.md                项目级开发约束
 REVIEW.md                代码审查 finding 的证据要求
-HANDOFF.md               本地设备迁移和当前验收状态
 ```
 
 修改代码前阅读 [AGENTS.md](AGENTS.md)，报告审查 finding 前阅读 [REVIEW.md](REVIEW.md)。资源来源与

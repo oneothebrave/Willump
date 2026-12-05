@@ -17,6 +17,8 @@
     "test": "node --import tsx --test server/*.test.ts server/sources/codex/*.test.ts server/sources/hooks/*.test.ts scripts/*.test.mjs",
     "test:contract": "node scripts/check-codex-contract.mjs",
     "events:capture": "node scripts/capture-status-events.mjs",
+    "posture:calibrate": "node scripts/posture-calibration.mjs",
+    "posture:monitor": "node scripts/posture-monitor.mjs",
     "build": "tsc --noEmit && vite build",
     "format": "prettier --write server src scripts shared \"docs/design/*.html\" index.html package.json tsconfig.json vite.config.ts .prettierrc.json",
     "preview": "vite preview --host 127.0.0.1"

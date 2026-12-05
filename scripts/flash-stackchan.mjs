@@ -65,7 +65,7 @@ export async function main(args = process.argv.slice(2)) {
   const python = join(root, ".tmp", "hardware-venv", "bin", "python");
   const platformioDirectory = join(root, ".tmp", "platformio");
   const commands = [
-    [python, ["-m", "platformio", "run", "-d", firmwareDirectory, "-e", "status-client"]],
+    [python, ["-m", "platformio", "run", "-d", firmwareDirectory, "-e", "willump-runtime"]],
     [
       python,
       [
@@ -75,7 +75,7 @@ export async function main(args = process.argv.slice(2)) {
         "-d",
         firmwareDirectory,
         "-e",
-        "status-client",
+        "willump-runtime",
         "-t",
         "upload",
         "--upload-port",
@@ -93,7 +93,7 @@ export async function main(args = process.argv.slice(2)) {
         "--expect",
         `firmware version=${target.version}`,
         "--expect",
-        `status-client bridge=${target.host}:${target.port}`,
+        `willump-runtime bridge=${target.host}:${target.port}`,
       ],
     ],
   ];

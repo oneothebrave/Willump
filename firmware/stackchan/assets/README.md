@@ -20,8 +20,26 @@ afconvert firmware/stackchan/assets/lol_enemy_missing.mp3 \
   -o firmware/stackchan/assets/lol_enemy_missing.wav -f WAVE -d LEI16@22050 -c 1
 ```
 
-PlatformIO 向 `status-client` 镜像嵌入 WAV，机器人无需联网下载或读取 SD 卡。
+PlatformIO 向 `willump-runtime` 镜像嵌入 WAV，机器人无需联网下载或读取 SD 卡。
 音效只播放一遍，由 M5Unified 后台音频任务输出。
+
+## 坐姿语音提醒
+
+`posture_reminder.wav` 是固定短句“请注意坐姿，头不要前倾。”，使用 macOS 本地 Tingting
+普通话语音生成。运行时不调用云端 TTS，不通过设备协议传输文字或音频。
+
+- 单声道、22,050 Hz、16-bit PCM，时长约 2.839 秒。
+- 文件大小：129,284 字节。
+- SHA-256：`b48427566e032242e239e4d40cc6c6955bd32f073c395073a588c6c2f16f03bd`。
+
+生成命令：
+
+```sh
+say -v Tingting -r 185 -o /tmp/willump-posture-reminder.aiff \
+  '请注意坐姿，头不要前倾。'
+afconvert /tmp/willump-posture-reminder.aiff \
+  -o firmware/stackchan/assets/posture_reminder.wav -f WAVE -d LEI16@22050 -c 1
+```
 
 ## 问号落地动画
 

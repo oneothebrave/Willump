@@ -23,6 +23,7 @@ struct DecodedMessage {
   const char* origin;
   char id[PresentationPolicy::MAX_EVENT_ID_BYTES + 1] = {};
   double at = 0;
+  ControlAction action = ControlAction::None;
 
   DecodedMessage(MessageKind kind, const EventState* event = nullptr, const char* origin = "-")
       : kind(kind), event(event), origin(origin) {
@@ -57,14 +58,21 @@ inline DecodedMessage decodeStatusMessage(const uint8_t* payload, size_t length,
     }
     const char* id = doc["id"] | "";
     const char* action = doc["action"] | "";
+    ControlAction decodedAction = ControlAction::None;
+    if (!strcmp(action, ControlProtocol::ACTION_POWEROFF)) {
+      decodedAction = ControlAction::PowerOff;
+    } else if (!strcmp(action, ControlProtocol::ACTION_POSTURE_REMINDER)) {
+      decodedAction = ControlAction::PostureReminder;
+    }
     if (!doc["version"].is<int>() || doc["version"].as<int>() != ControlProtocol::VERSION ||
         !doc["id"].is<const char*>() || !id[0] ||
         strlen(id) > ControlProtocol::MAX_COMMAND_ID_BYTES ||
-        !doc["action"].is<const char*>() || strcmp(action, ControlProtocol::ACTION_POWEROFF)) {
+        !doc["action"].is<const char*>() || decodedAction == ControlAction::None) {
       return {MessageKind::BadControl};
     }
     DecodedMessage command{MessageKind::DeviceCommand};
     strcpy(command.id, id);
+    command.action = decodedAction;
     return command;
   }
   if (!ready || strcmp(kind, "agent.event")) {

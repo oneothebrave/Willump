@@ -31,6 +31,20 @@ function sendFrame(port, frame, sequence, run = "1234abcd") {
   });
 }
 
+test("camera receiver health gate does not consume a frame", async (context) => {
+  const receiver = createCameraFrameReceiver({
+    host: "127.0.0.1",
+    port: 0,
+    expectedFrames: 1,
+    log: () => {},
+  });
+  context.after(() => receiver.close());
+  const address = await receiver.listen();
+
+  assert.equal((await fetch(`http://127.0.0.1:${address.port}/health`)).status, 204);
+  assert.equal((await fetch(`http://127.0.0.1:${address.port}/frame`)).status, 404);
+});
+
 test("camera receiver validates and discards one complete RGB565 frame", async (context) => {
   const logs = [];
   const receiver = createCameraFrameReceiver({
@@ -49,6 +63,29 @@ test("camera receiver validates and discards one complete RGB565 frame", async (
   assert.deepEqual(await receiver.done, { receivedFrames: 1, bytes: FRAME_BYTES });
   assert.equal(logs.length, 1);
   assert.match(logs[0], new RegExp(`bytes=${FRAME_BYTES} checksum=${checksum}$`));
+});
+
+test("camera receiver passes a validated frame to its in-memory consumer", async (context) => {
+  const frame = Buffer.alloc(FRAME_BYTES, 0x2a);
+  let consumed;
+  const receiver = createCameraFrameReceiver({
+    host: "127.0.0.1",
+    port: 0,
+    expectedFrames: 1,
+    log: () => {},
+    consumeFrame: (receivedFrame, metadata) => {
+      consumed = { frame: Buffer.from(receivedFrame), metadata };
+    },
+  });
+  context.after(() => receiver.close());
+  const address = await receiver.listen();
+
+  assert.equal((await sendFrame(address.port, frame, 1)).status, 204);
+  await receiver.done;
+  assert.deepEqual(consumed, {
+    frame,
+    metadata: { run: "1234abcd", sequence: 1, checksum: checksumFrame(frame) },
+  });
 });
 
 test("camera receiver starts a clean sequence when a reset sends sequence one again", async (context) => {
@@ -93,6 +130,63 @@ test("camera receiver acknowledges a retried sequence without counting it twice"
     logs.some((message) => message === "[camera-receiver] retry sequence=1"),
     true,
   );
+});
+
+test("camera receiver shares in-flight processing with a retried sequence", async (context) => {
+  const logs = [];
+  let consumeCalls = 0;
+  let continueProcessing;
+  let reportStarted;
+  let reportPendingRetry;
+  const processingStarted = new Promise((resolveStarted) => {
+    reportStarted = resolveStarted;
+  });
+  const pendingRetryObserved = new Promise((resolveRetry) => {
+    reportPendingRetry = resolveRetry;
+  });
+  const receiver = createCameraFrameReceiver({
+    host: "127.0.0.1",
+    port: 0,
+    expectedFrames: 2,
+    log: (message) => {
+      logs.push(message);
+      if (message === "[camera-receiver] retry pending sequence=1") {
+        reportPendingRetry();
+      }
+    },
+    consumeFrame: () => {
+      consumeCalls++;
+      if (consumeCalls > 1) {
+        return undefined;
+      }
+      reportStarted();
+      return new Promise((resolveProcessing) => {
+        continueProcessing = resolveProcessing;
+      });
+    },
+  });
+  context.after(() => receiver.close());
+  const address = await receiver.listen();
+  const frame = Buffer.alloc(FRAME_BYTES, 0x44);
+
+  const firstRequest = sendFrame(address.port, frame, 1);
+  await processingStarted;
+  const retryRequest = sendFrame(address.port, frame, 1);
+  await pendingRetryObserved;
+  continueProcessing();
+
+  assert.equal((await firstRequest).status, 204);
+  assert.equal((await retryRequest).status, 204);
+  assert.equal(consumeCalls, 1);
+  assert.equal(
+    logs.some((message) => message === "[camera-receiver] retry pending sequence=1"),
+    true,
+  );
+
+  const secondRequest = sendFrame(address.port, frame, 2);
+  assert.equal((await secondRequest).status, 204);
+  assert.deepEqual(await receiver.done, { receivedFrames: 2, bytes: FRAME_BYTES * 2 });
+  assert.equal(consumeCalls, 2);
 });
 
 test("camera receiver fails immediately with the missing sequence", async (context) => {

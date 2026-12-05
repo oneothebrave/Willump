@@ -6,6 +6,7 @@ inline void runPowerOffSequence(StopAudio stopAudio, ShowPowerOff showPowerOff,
                                 ShutdownHead shutdownHead, PowerOff powerOff) {
   stopAudio(0);
   stopAudio(1);
+  stopAudio(2);
   showPowerOff();
   shutdownHead();
   powerOff();

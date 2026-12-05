@@ -1,21 +1,20 @@
 # StackChan 固件
 
 目标设备 M5StackChan ESP32-S3，320×240 横屏、16MB Flash、Quad PSRAM。
-当前源码及设备固件为 `2026.11.01-r1`，默认环境为 status-client；真机版本以串口验收为准。
-启动和读取重试不再切断舵机 VM，开机未连接时不主动回平，合法连接立即优先抬头。
-两种关机姿态和工作状态的真机验收见 [重启修复记录](../../docs/head-reboot-2026-10-26.md)。
-当前 Mac 使用固定 `.local` 主机名连接，修复 DHCP 地址变化后机器找不到后台的问题，见 [连接记录](../../docs/bridge-hostname-2026-10-25.md)。
-后台协议连接成功后抬头，后台关闭或断线后回水平；加入有限启动恢复与失败后的串口诊断。
-沿用 turn 完成时的 iOS 确认“叮咚”、《英雄联盟》问号动画与审批音。
-本机逻辑断言与头部驱动模拟检查覆盖控制协议、去重、关机顺序和原有连接策略；此前后台连接、关闭、重连的实际运动验证见 [历史记录](../../docs/head-connection-2026-10-20.md)。
+当前源码版本为 `2026.11.04-r5`，默认环境为 `willump-runtime`；真机版本以串口验收为准。
 USB 用于烧录/串口，日常状态通过 Wi-Fi WebSocket 获取；电脑端运行 `npm start` 和普通 Codex CLI。
-音效更新历史见 [Turn 完成音效](../../docs/completion-audio.md)，此前问号更新见 [问号动画](../../docs/permission-question-animation.md)与[审批提示音](../../docs/approval-audio.md)。
-换电脑的配置、工具恢复和备份信息见 [HANDOFF.md](../../HANDOFF.md)。
+相关行为说明见 [设计规范](../../docs/design/expression-design.md)、[头部说明](../../docs/head-motion.md)、
+[问号动画](../../docs/permission-question-animation.md)、[审批提示音](../../docs/approval-audio.md) 与
+[Turn 完成音效](../../docs/completion-audio.md)。
 
 ## 正式行为
 
 威朗普 willump-led-v3，联网六态加离线叉眼笑脸。点击切换表情页和调试页。
 网络在独立 core 0 任务中运行，UI 不等待同步 TCP 重连；快照通过单槽覆盖队列传递。
+姿态相机同样运行在独立任务中，但默认保持断电。只有 Mac 上运行 `npm run posture:monitor`
+并由 `BRIDGE_HOST:8790/health` 返回专用响应后，才给相机上电并每两秒上传一帧；接收端停止、
+Wi-Fi 断开、帧无效或上传失败后立即反初始化、断电并退避十秒。帧只传给固定本机地址，
+接收端在内存中交给本地 MediaPipe，不写入图片文件。
 
 | 状态 | 表现 |
 | --- | --- |
@@ -43,7 +42,7 @@ editing/tool 使用执行造型，searching/speaking 使用思考，sleepy/sleep
 限位、最多 3 次故障重试和串口命令见 [头部说明](../../docs/head-motion.md)。
 
 收到 `device.command` 的 `poweroff` 后，网络回调只做校验、去重、入队和 ACK；硬件动作留在主循环。
-关机时先停止两个音频通道并显示短提示，再在头部就绪且校准有效时命令 ID 2 回到已保存水平并最多
+关机时先停止三个音频通道并显示短提示，再在头部就绪且校准有效时命令 ID 2 回到已保存水平并最多
 等待约 1 秒；无论移动是否成功，只对 ID 2 关闭扭矩并把 PY32 IO0 舵机 VM 拉低，最后调用
 `M5.Power.powerOff()`。头部不可用、未校准或通信失败时只记录并继续，不重试、不阻塞关机，也不
 改写原厂校准、已保存水平或自动模式偏好。ACK 表示命令已校验并排队，不表示已经断电。
@@ -73,29 +72,20 @@ Wi-Fi not configured，改为 false 并本地填写 SSID/password。不要提交
 
 ## 构建与烧录
 
-首次安装工具（已存在时复用）：
+工具虚拟环境安装方法见 [macOS 环境准备](../../docs/macos-setup.md)（Windows 可用 `.tmp/hardware-venv/Scripts/python.exe`）。
 
-```powershell
-python -m venv .tmp/hardware-venv
-.tmp/hardware-venv/Scripts/python.exe -m pip install esptool==5.4.0 platformio==6.2.0 pyserial
-$env:PLATFORMIO_CORE_DIR = "$PWD/.tmp/platformio"
-.tmp/hardware-venv/Scripts/python.exe -m serial.tools.list_ports -v
+更换设备或需保留烧录前状态时，先核对芯片并备份原始 Flash 到 `.tmp/hardware-backups`；
+备份含配网信息，不提交或上传，将下方示例端口替换为实际设备串口：
+
+```sh
+mkdir -p .tmp/hardware-backups
+BACKUP_FILE=".tmp/hardware-backups/stackchan-before-$(date +%Y%m%d-%H%M%S).bin"
+.tmp/hardware-venv/bin/python -m esptool --port /dev/cu.usbmodemXXXX flash-id
+.tmp/hardware-venv/bin/python -m esptool --port /dev/cu.usbmodemXXXX --baud 460800 read-flash 0 ALL "$BACKUP_FILE"
+shasum -a 256 "$BACKUP_FILE"
 ```
 
-本机端口 COM3；更换设备先核对芯片并备份原始 Flash 到 .tmp/hardware-backups。
-备份含配网信息，不提交或上传。原厂及升级前完整备份的文件名、大小和 SHA-256
-见 [接力说明](../../HANDOFF.md)；备份本身不随 Git 迁移。
-
-烧录新设备或需保留烧录前状态时，先执行以下备份；COM3 改为实际端口，
-时间戳文件名避免覆盖已有备份：
-
-```powershell
-New-Item -ItemType Directory -Force .tmp/hardware-backups | Out-Null
-$backupFile = ".tmp/hardware-backups/stackchan-before-$(Get-Date -Format 'yyyyMMdd-HHmmss').bin"
-.tmp/hardware-venv/Scripts/python.exe -m esptool --port COM3 flash-id
-.tmp/hardware-venv/Scripts/python.exe -m esptool --port COM3 --baud 460800 read-flash 0 ALL $backupFile
-Get-FileHash -Algorithm SHA256 -LiteralPath $backupFile
-```
+构建与烧录正式固件：
 
 ```sh
 npm run firmware:upload -- --check
@@ -106,38 +96,61 @@ npm run firmware:upload -- --port /dev/cu.usbmodemXXXX
 底层 PlatformIO 命令仅用于排障，不能替代这些验收。
 
 串口版本、head level/target/raw/automatic/fault 可确认固件和姿态策略。
-上传和读取命令中的 COM3 均需替换为实际端口。
 写入哈希校验不代替目视确认。screen-demo 只用于首轮屏幕 bring-up，须显式 -e screen-demo，
 它显示标题、RGB 色块和 Uptime，不接日常状态。
 
 camera-probe 只用于 CoreS3/StackChan 相机 bring-up：通过现有 `M5.In_I2C` 的 AW9523 P1_0
 给 GC0308 上电，SCCB 复用 `I2C_NUM_1`，单次抓取 320×240 RGB565 帧。串口只输出尺寸、
 格式、长度和校验和，屏幕显示 PASS 或 FAIL 后停止；不联网、不播放音频、不控制头部。
-须显式指定 `-e camera-probe`，验证后恢复 status-client。
+须显式指定 `-e camera-probe`，验证后恢复 willump-runtime。
 
 camera-stream-probe 是独立的局域网传输验证：以每秒一次尝试向 `BRIDGE_HOST:8790/frame`
 发送 10 帧经接收端确认的 320×240 RGB565 原始数据（最多尝试 20 次），Mac 端
 `node scripts/camera-frame-receiver.mjs`
 仅在内存中校验元数据、长度和校验和，不保存图像。该探针不包含 MediaPipe，也不与
-status-client 同时运行；HTTP 明文仅适用于可信局域网，验证后须恢复 status-client。
+willump-runtime 同时运行；HTTP 明文仅适用于可信局域网，验证后须恢复 willump-runtime。
+
+正式 willump-runtime 的姿态任务复用同一帧协议，但不会在接收端未运行时拍摄。启动本地判断：
+
+```sh
+npm run posture:monitor
+```
+
+在修改判定规则前，可运行连续的个人标定诊断：
+
+```sh
+npm run posture:calibrate
+```
+
+根据终端提示依次采集正常、轻微前倾、低头、右转和左转。五组数据必须来自同一个相机会话；相机重启
+会使本轮失败。报告写入被 Git 忽略的 `.tmp/mediapipe/posture-calibration.json`，只包含归一化
+派生特征、稳健统计和类别重叠结论，不保存照片或原始关键点。此命令只生成标定报告，不会启动
+提醒。
+
+监控默认读取 `.tmp/mediapipe/posture-calibration.json`，只接受留出样本验证为可分的规则。实时判断
+使用鼻部相对肩膀的横向位置作为经转头修正的前移分数，并用鼻部相对肩膀的高度排除低头；连续
+三帧确认前倾后，
+本地监控只向回环地址发送固定 `posture-reminder` 动作。bridge 再向已注册固件发送同名动作，
+不包含照片、关键点、分类数据或任意语音文本。固件在独立音频通道播放一次内嵌的“请注意坐姿，
+头不要前倾。”；同一轮持续前倾不会重复播放，恢复正常并再次进入前倾后才会再次提醒。停止监控
+后，相机会在当前请求结束或超时后断电。
 
 ## 固件回归
 
 logic-test 在 ESP32 上运行纯头部策略、动画关键帧、控制协议解析、去重和完成展示策略。
-不初始化舵机、Wi-Fi、NVS。当前断言总数为 505，串口须输出
-`LOGIC_TEST_RESULT checks=505 failures=0`；结束后恢复正式固件。
+不初始化舵机、Wi-Fi、NVS。当前断言总数为 509，串口须输出
+`LOGIC_TEST_RESULT checks=509 failures=0`；结束后恢复正式固件。
 
-```powershell
-$env:PLATFORMIO_CORE_DIR = "$PWD/.tmp/platformio"
-.tmp/hardware-venv/Scripts/python.exe -m platformio run -d firmware/stackchan -e logic-test -t upload --upload-port COM3
-.tmp/hardware-venv/Scripts/python.exe scripts/read-device.py --port COM3 --seconds 5 --expect 'LOGIC_TEST_RESULT checks=505 failures=0'
-.tmp/hardware-venv/Scripts/python.exe -m platformio run -d firmware/stackchan -e status-client -t upload --upload-port COM3
-.tmp/hardware-venv/Scripts/python.exe scripts/read-device.py --port COM3 --seconds 5 --send v
+```sh
+export PLATFORMIO_CORE_DIR="$PWD/.tmp/platformio"
+.tmp/hardware-venv/bin/python -m platformio run -d firmware/stackchan -e logic-test -t upload --upload-port /dev/cu.usbmodemXXXX
+.tmp/hardware-venv/bin/python scripts/read-device.py --port /dev/cu.usbmodemXXXX --seconds 5 --expect 'LOGIC_TEST_RESULT checks=509 failures=0'
+npm run firmware:upload -- --port /dev/cu.usbmodemXXXX
+.tmp/hardware-venv/bin/python scripts/read-device.py --port /dev/cu.usbmodemXXXX --seconds 5 --send v
 ```
 
 事件驱动展示覆盖完成保持、新事件切换、去重、重连快照与完成期间头部保持；头部策略仍保持 20°限位。
-本轮逻辑回归和串口实机验证不替代联网事件回放、真实模型调用、路由器断网或机械故障注入。
-有效 12 小时采样与专项物理验收仍列在 [开发计划](../../docs/development-plan.md)。
+本轮逻辑回归和串口实机验证不替代联网事件回放、真实模型调用、路由器断网、机械故障注入或完整 12 小时连续采样。
 
 参考：[StackChan Core](https://docs.m5stack.com/en/core/StackChan_Core)、
 [M5Unified](https://github.com/m5stack/M5Unified)、

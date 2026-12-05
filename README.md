@@ -15,10 +15,6 @@ Codex CLI hooks
       └→ optional browser simulator
 ```
 
-The current firmware is `2026.10.26-r1`. The latest reboot and head-motion validation is recorded in
-[docs/head-reboot-2026-10-26.md](docs/head-reboot-2026-10-26.md). For machine migration, private
-device files, and the latest handoff state, see [HANDOFF.md](HANDOFF.md).
-
 ## Features
 
 - Seven visual states: idle, thinking, running, waiting, done, error, and offline.
@@ -172,9 +168,10 @@ The version-1 device protocol contains `bridge.hello`, `agent.event`, `device.he
 `device.command`, and `device.command.ack`. Event types are defined in
 [src/domain/agentStatus.ts](src/domain/agentStatus.ts), and the wire format is defined in
 [src/domain/statusProtocol.ts](src/domain/statusProtocol.ts). The bridge accepts
-`POST /control/poweroff` only from loopback callers with the exact `x-willump-control: poweroff`
-header; browser preflights are not accepted. Commands are sent only to registered firmware sockets
-and are never cached or replayed after reconnect.
+`POST /control/poweroff` and `POST /control/posture-reminder` only from loopback callers with their
+exact `x-willump-control` action header; browser preflights are not accepted. Device commands contain
+only an opaque ID and a fixed action. Commands are sent only to registered firmware sockets and are
+never cached or replayed after reconnect.
 
 ## Diagnostics
 
@@ -216,10 +213,9 @@ shared/                 Shared hook registry and platform adapters
 scripts/                Launch, installation, diagnostics, and capture tools
 src/                    Browser simulator and shared protocol definitions
 firmware/stackchan/      ESP32 firmware, assets, face rendering, and head control
-docs/                   Design, setup, behavior, and validation records
+docs/                   Design, setup, and behavior documentation
 AGENTS.md                Repository-wide development constraints
 REVIEW.md                Evidence requirements for code-review findings
-HANDOFF.md               Local-device migration and current validation state
 ```
 
 Review [AGENTS.md](AGENTS.md) before making changes and [REVIEW.md](REVIEW.md) before reporting review

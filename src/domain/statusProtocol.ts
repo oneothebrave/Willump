@@ -7,10 +7,13 @@ export const DEVICE_HELLO_KIND = "device.hello";
 export const DEVICE_COMMAND_KIND = "device.command";
 export const DEVICE_COMMAND_ACK_KIND = "device.command.ack";
 export const DEVICE_COMMAND_ACTION_POWEROFF = "poweroff";
+export const DEVICE_COMMAND_ACTION_POSTURE_REMINDER = "posture-reminder";
 export const MAX_DEVICE_COMMAND_ID_BYTES = 64;
 export const POWER_OFF_CONTROL_PATH = "/control/poweroff";
+export const POSTURE_REMINDER_CONTROL_PATH = "/control/posture-reminder";
 export const POWER_OFF_CONTROL_HEADER = "x-willump-control";
 export const POWER_OFF_CONTROL_VALUE = "poweroff";
+export const POSTURE_REMINDER_CONTROL_VALUE = "posture-reminder";
 
 const utf8Encoder = new TextEncoder();
 
@@ -40,18 +43,21 @@ export type DeviceHelloMessage = {
   version: typeof STATUS_PROTOCOL_VERSION;
 };
 
+export type DeviceCommandAction =
+  typeof DEVICE_COMMAND_ACTION_POWEROFF | typeof DEVICE_COMMAND_ACTION_POSTURE_REMINDER;
+
 export type DeviceCommandMessage = {
   kind: typeof DEVICE_COMMAND_KIND;
   version: typeof STATUS_PROTOCOL_VERSION;
   id: string;
-  action: typeof DEVICE_COMMAND_ACTION_POWEROFF;
+  action: DeviceCommandAction;
 };
 
 export type DeviceCommandAckMessage = {
   kind: typeof DEVICE_COMMAND_ACK_KIND;
   version: typeof STATUS_PROTOCOL_VERSION;
   id: string;
-  action: typeof DEVICE_COMMAND_ACTION_POWEROFF;
+  action: DeviceCommandAction;
 };
 
 export type StatusMessage =
@@ -96,21 +102,27 @@ export function createDeviceHelloMessage(): DeviceHelloMessage {
   };
 }
 
-export function createDeviceCommandMessage(input: { id: string }): DeviceCommandMessage {
+export function createDeviceCommandMessage(input: {
+  id: string;
+  action: DeviceCommandAction;
+}): DeviceCommandMessage {
   return {
     kind: DEVICE_COMMAND_KIND,
     version: STATUS_PROTOCOL_VERSION,
     id: input.id,
-    action: DEVICE_COMMAND_ACTION_POWEROFF,
+    action: input.action,
   };
 }
 
-export function createDeviceCommandAckMessage(input: { id: string }): DeviceCommandAckMessage {
+export function createDeviceCommandAckMessage(input: {
+  id: string;
+  action: DeviceCommandAction;
+}): DeviceCommandAckMessage {
   return {
     kind: DEVICE_COMMAND_ACK_KIND,
     version: STATUS_PROTOCOL_VERSION,
     id: input.id,
-    action: DEVICE_COMMAND_ACTION_POWEROFF,
+    action: input.action,
   };
 }
 
@@ -149,9 +161,7 @@ export function isStatusMessage(value: unknown): value is StatusMessage {
 
 export function isDeviceHelloMessage(value: unknown): value is DeviceHelloMessage {
   return (
-    isRecord(value) &&
-    value.kind === DEVICE_HELLO_KIND &&
-    value.version === STATUS_PROTOCOL_VERSION
+    isRecord(value) && value.kind === DEVICE_HELLO_KIND && value.version === STATUS_PROTOCOL_VERSION
   );
 }
 
@@ -160,7 +170,7 @@ export function isDeviceCommandMessage(value: unknown): value is DeviceCommandMe
     isRecord(value) &&
     value.kind === DEVICE_COMMAND_KIND &&
     value.version === STATUS_PROTOCOL_VERSION &&
-    value.action === DEVICE_COMMAND_ACTION_POWEROFF &&
+    isDeviceCommandAction(value.action) &&
     isDeviceCommandId(value.id)
   );
 }
@@ -170,8 +180,14 @@ export function isDeviceCommandAckMessage(value: unknown): value is DeviceComman
     isRecord(value) &&
     value.kind === DEVICE_COMMAND_ACK_KIND &&
     value.version === STATUS_PROTOCOL_VERSION &&
-    value.action === DEVICE_COMMAND_ACTION_POWEROFF &&
+    isDeviceCommandAction(value.action) &&
     isDeviceCommandId(value.id)
+  );
+}
+
+function isDeviceCommandAction(value: unknown): value is DeviceCommandAction {
+  return (
+    value === DEVICE_COMMAND_ACTION_POWEROFF || value === DEVICE_COMMAND_ACTION_POSTURE_REMINDER
   );
 }
 

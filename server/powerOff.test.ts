@@ -5,6 +5,10 @@ import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocket } from "ws";
 import {
+  DEVICE_COMMAND_ACTION_POSTURE_REMINDER,
+  DEVICE_COMMAND_ACTION_POWEROFF,
+  POSTURE_REMINDER_CONTROL_PATH,
+  POSTURE_REMINDER_CONTROL_VALUE,
   POWER_OFF_CONTROL_HEADER,
   POWER_OFF_CONTROL_PATH,
   POWER_OFF_CONTROL_VALUE,
@@ -19,6 +23,13 @@ async function freePort() {
   const port = (reservation.address() as { port: number }).port;
   await new Promise<void>((resolve) => reservation.close(() => resolve()));
   return port;
+}
+
+function postPostureReminder(port: number) {
+  return fetch(`http://127.0.0.1:${port}${POSTURE_REMINDER_CONTROL_PATH}`, {
+    method: "POST",
+    headers: { [POWER_OFF_CONTROL_HEADER]: POSTURE_REMINDER_CONTROL_VALUE },
+  });
 }
 
 async function startBridge(powerOffAckTimeoutMs = 100) {
@@ -147,8 +158,22 @@ test("all registered devices acknowledge with one unique command each", async ()
     assert.notEqual(firstMessage.id, secondMessage.id);
     assert.ok(firstMessage.id.length > 0 && firstMessage.id.length <= 64);
 
-    first.send(JSON.stringify(createDeviceCommandAckMessage({ id: firstMessage.id })));
-    second.send(JSON.stringify(createDeviceCommandAckMessage({ id: secondMessage.id })));
+    first.send(
+      JSON.stringify(
+        createDeviceCommandAckMessage({
+          id: firstMessage.id,
+          action: DEVICE_COMMAND_ACTION_POWEROFF,
+        }),
+      ),
+    );
+    second.send(
+      JSON.stringify(
+        createDeviceCommandAckMessage({
+          id: secondMessage.id,
+          action: DEVICE_COMMAND_ACTION_POWEROFF,
+        }),
+      ),
+    );
 
     const response = await responsePromise;
     assert.equal(response.status, 200);
@@ -181,8 +206,22 @@ test("wrong and duplicate acknowledgements do not corrupt the count", async () =
         action: "reboot",
       }),
     );
-    device.send(JSON.stringify(createDeviceCommandAckMessage({ id: command.id })));
-    device.send(JSON.stringify(createDeviceCommandAckMessage({ id: command.id })));
+    device.send(
+      JSON.stringify(
+        createDeviceCommandAckMessage({
+          id: command.id,
+          action: DEVICE_COMMAND_ACTION_POWEROFF,
+        }),
+      ),
+    );
+    device.send(
+      JSON.stringify(
+        createDeviceCommandAckMessage({
+          id: command.id,
+          action: DEVICE_COMMAND_ACTION_POWEROFF,
+        }),
+      ),
+    );
 
     const response = await responsePromise;
     assert.equal(response.status, 200);
@@ -210,7 +249,14 @@ test("partial acknowledgements return nonzero status with accurate counts", asyn
     const [[firstRaw]] = await Promise.all([firstCommand, secondCommand]);
     const command = JSON.parse(firstRaw.toString());
 
-    first.send(JSON.stringify(createDeviceCommandAckMessage({ id: command.id })));
+    first.send(
+      JSON.stringify(
+        createDeviceCommandAckMessage({
+          id: command.id,
+          action: DEVICE_COMMAND_ACTION_POWEROFF,
+        }),
+      ),
+    );
 
     const response = await responsePromise;
     assert.equal(response.status, 504);
@@ -246,13 +292,27 @@ test("timeout, late ACK, and close during wait are bounded and accurate", async 
       error: "incomplete_acknowledgements",
     });
 
-    device.send(JSON.stringify(createDeviceCommandAckMessage({ id: firstCommandMessage.id })));
+    device.send(
+      JSON.stringify(
+        createDeviceCommandAckMessage({
+          id: firstCommandMessage.id,
+          action: DEVICE_COMMAND_ACTION_POWEROFF,
+        }),
+      ),
+    );
 
     const secondCommand = once(device, "message");
     const secondResponsePromise = postPowerOff(port);
     const [secondRaw] = await secondCommand;
     const secondCommandMessage = JSON.parse(secondRaw.toString());
-    device.send(JSON.stringify(createDeviceCommandAckMessage({ id: secondCommandMessage.id })));
+    device.send(
+      JSON.stringify(
+        createDeviceCommandAckMessage({
+          id: secondCommandMessage.id,
+          action: DEVICE_COMMAND_ACTION_POWEROFF,
+        }),
+      ),
+    );
     const secondResponse = await secondResponsePromise;
     assert.equal(secondResponse.status, 200);
 
@@ -270,6 +330,55 @@ test("timeout, late ACK, and close during wait are bounded and accurate", async 
       acknowledged: 0,
       timedOut: 1,
       error: "incomplete_acknowledgements",
+    });
+  } finally {
+    await closeBridge(bridge, [device]);
+  }
+});
+
+test("posture reminder endpoint sends only the fixed reminder action", async () => {
+  const { bridge, port } = await startBridge();
+  const device = await connectDevice(port);
+  try {
+    await registerDevice(device);
+    const commandEvent = once(device, "message");
+    const responsePromise = postPostureReminder(port);
+    const [raw] = await commandEvent;
+    const command = JSON.parse(raw.toString());
+
+    assert.equal(command.kind, "device.command");
+    assert.equal(command.action, DEVICE_COMMAND_ACTION_POSTURE_REMINDER);
+    assert.deepEqual(Object.keys(command).sort(), ["action", "id", "kind", "version"]);
+    let settled = false;
+    responsePromise.then(() => {
+      settled = true;
+    });
+    device.send(
+      JSON.stringify(
+        createDeviceCommandAckMessage({
+          id: command.id,
+          action: DEVICE_COMMAND_ACTION_POWEROFF,
+        }),
+      ),
+    );
+    await delay(20);
+    assert.equal(settled, false);
+    device.send(
+      JSON.stringify(
+        createDeviceCommandAckMessage({
+          id: command.id,
+          action: DEVICE_COMMAND_ACTION_POSTURE_REMINDER,
+        }),
+      ),
+    );
+
+    const response = await responsePromise;
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      ok: true,
+      target: 1,
+      acknowledged: 1,
+      timedOut: 0,
     });
   } finally {
     await closeBridge(bridge, [device]);

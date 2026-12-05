@@ -295,6 +295,12 @@ static void controlProtocolTests() {
   const auto command = decode(valid);
   CHECK(command.kind == MessageKind::DeviceCommand);
   CHECK(!strcmp(command.id, "command-1"));
+  CHECK(command.action == ControlAction::PowerOff);
+  const auto reminder =
+      decode(R"({"kind":"device.command","version":1,"id":"reminder-1","action":"posture-reminder"})");
+  CHECK(reminder.kind == MessageKind::DeviceCommand);
+  CHECK(reminder.action == ControlAction::PostureReminder);
+  CHECK(!strcmp(reminder.id, "reminder-1"));
   CHECK(decode(valid, false).kind == MessageKind::Ignored);
   CHECK(
       decode(R"({"kind":"device.command","version":2,"id":"command-1","action":"poweroff"})")

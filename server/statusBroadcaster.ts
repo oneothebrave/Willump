@@ -3,6 +3,10 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import {
   AGENT_EVENT_KIND,
+  DEVICE_COMMAND_ACTION_POSTURE_REMINDER,
+  DEVICE_COMMAND_ACTION_POWEROFF,
+  POSTURE_REMINDER_CONTROL_PATH,
+  POSTURE_REMINDER_CONTROL_VALUE,
   POWER_OFF_CONTROL_HEADER,
   POWER_OFF_CONTROL_PATH,
   POWER_OFF_CONTROL_VALUE,
@@ -11,6 +15,7 @@ import {
   isDeviceCommandAckMessage,
   isDeviceHelloMessage,
   type AgentEventMessage,
+  type DeviceCommandAction,
   type StatusMessage,
 } from "../src/domain/statusProtocol";
 
@@ -24,7 +29,7 @@ export type BridgeServerConfig = {
   powerOffAckTimeoutMs?: number;
 };
 
-export type PowerOffResult = {
+export type DeviceCommandResult = {
   target: number;
   acknowledged: number;
   timedOut: number;
@@ -35,11 +40,13 @@ export type BridgeServer = {
   close: (onClosed?: () => void) => void;
   getClientCount: () => number;
   listen: (onListening?: () => void) => void;
-  requestPowerOff: () => Promise<PowerOffResult>;
+  requestPostureReminder: () => Promise<DeviceCommandResult>;
+  requestPowerOff: () => Promise<DeviceCommandResult>;
   waitForClient: () => Promise<void>;
 };
 
 type PendingAck = {
+  action: DeviceCommandAction;
   client: WebSocket;
   resolve: (acknowledged: boolean) => void;
 };
@@ -56,6 +63,7 @@ export function createBridgeServer(config: BridgeServerConfig): BridgeServer {
     firmwareClients,
     () => latestAgentEventMessage,
     () => requestPowerOff(),
+    () => requestPostureReminder(),
   );
   const wss = new WebSocketServer({ server, path: config.statusPath });
   const alive = new WeakMap<WebSocket, boolean>();
@@ -108,7 +116,7 @@ export function createBridgeServer(config: BridgeServerConfig): BridgeServer {
       }
 
       const pending = pendingAcks.get(message.id);
-      if (!pending || pending.client !== client) {
+      if (!pending || pending.client !== client || pending.action !== message.action) {
         return;
       }
 
@@ -129,7 +137,7 @@ export function createBridgeServer(config: BridgeServerConfig): BridgeServer {
     });
   });
 
-  async function requestPowerOff(): Promise<PowerOffResult> {
+  async function requestDeviceCommand(action: DeviceCommandAction): Promise<DeviceCommandResult> {
     const targets = [...firmwareClients].filter((client) => client.readyState === WebSocket.OPEN);
     if (!targets.length) {
       return { target: 0, acknowledged: 0, timedOut: 0 };
@@ -138,8 +146,8 @@ export function createBridgeServer(config: BridgeServerConfig): BridgeServer {
     const commands = targets.map((client) => {
       const id = randomUUID();
       const promise = new Promise<boolean>((resolve) => {
-        pendingAcks.set(id, { client, resolve });
-        client.send(JSON.stringify(createDeviceCommandMessage({ id })), (error) => {
+        pendingAcks.set(id, { action, client, resolve });
+        client.send(JSON.stringify(createDeviceCommandMessage({ id, action })), (error) => {
           if (!error) {
             return;
           }
@@ -184,6 +192,14 @@ export function createBridgeServer(config: BridgeServerConfig): BridgeServer {
     };
   }
 
+  function requestPowerOff() {
+    return requestDeviceCommand(DEVICE_COMMAND_ACTION_POWEROFF);
+  }
+
+  function requestPostureReminder() {
+    return requestDeviceCommand(DEVICE_COMMAND_ACTION_POSTURE_REMINDER);
+  }
+
   return {
     broadcast(message) {
       if (message.kind === AGENT_EVENT_KIND) {
@@ -223,6 +239,7 @@ export function createBridgeServer(config: BridgeServerConfig): BridgeServer {
       return clients.size;
     },
     requestPowerOff,
+    requestPostureReminder,
     waitForClient() {
       if (clients.size > 0) {
         return Promise.resolve();
@@ -249,10 +266,17 @@ function createHealthServer(
   clients: Set<WebSocket>,
   firmwareClients: Set<WebSocket>,
   getLatestAgentEventMessage: () => AgentEventMessage | undefined,
-  requestPowerOff: () => Promise<PowerOffResult>,
+  requestPowerOff: () => Promise<DeviceCommandResult>,
+  requestPostureReminder: () => Promise<DeviceCommandResult>,
 ): Server {
   return createServer((request, response) => {
-    if (request.url === POWER_OFF_CONTROL_PATH) {
+    const control =
+      request.url === POWER_OFF_CONTROL_PATH
+        ? { expectedValue: POWER_OFF_CONTROL_VALUE, execute: requestPowerOff }
+        : request.url === POSTURE_REMINDER_CONTROL_PATH
+          ? { expectedValue: POSTURE_REMINDER_CONTROL_VALUE, execute: requestPostureReminder }
+          : undefined;
+    if (control !== undefined) {
       if (!isLoopbackAddress(request.socket.remoteAddress)) {
         sendJson(response, 403, { ok: false, error: "loopback_required" });
         return;
@@ -263,13 +287,14 @@ function createHealthServer(
       }
       if (
         request.headers.origin !== undefined ||
-        request.headers[POWER_OFF_CONTROL_HEADER] !== POWER_OFF_CONTROL_VALUE
+        request.headers[POWER_OFF_CONTROL_HEADER] !== control.expectedValue
       ) {
         sendJson(response, 403, { ok: false, error: "control_header_required" });
         return;
       }
 
-      void requestPowerOff()
+      void control
+        .execute()
         .then((result) => {
           const complete = result.target > 0 && result.acknowledged === result.target;
           const status = result.target === 0 ? 503 : complete ? 200 : 504;

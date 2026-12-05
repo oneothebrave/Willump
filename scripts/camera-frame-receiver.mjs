@@ -18,9 +18,11 @@ export function createCameraFrameReceiver({
   port = 8790,
   expectedFrames = 10,
   log = console.log,
+  consumeFrame,
 } = {}) {
   let receivedFrames = 0;
   let currentRun;
+  let pendingFrame;
   let resolveDone;
   let rejectDone;
   const done = new Promise((resolveDonePromise, rejectDonePromise) => {
@@ -28,6 +30,10 @@ export function createCameraFrameReceiver({
     rejectDone = rejectDonePromise;
   });
   const server = createServer((request, response) => {
+    if (request.method === "GET" && request.url === "/health") {
+      response.writeHead(204).end();
+      return;
+    }
     if (request.method !== "POST" || request.url !== "/frame") {
       response.writeHead(404).end();
       return;
@@ -76,6 +82,26 @@ export function createCameraFrameReceiver({
         receivedFrames = 0;
       }
       currentRun = run;
+      if (pendingFrame !== undefined) {
+        if (run !== pendingFrame.run || sequence !== pendingFrame.sequence) {
+          const error = new Error(
+            `camera sequence gap: run=${run} expected=${pendingFrame.sequence} received=${sequence}`,
+          );
+          response.once("finish", () => rejectDone(error));
+          response.writeHead(409).end();
+          return;
+        }
+        log(`[camera-receiver] retry pending sequence=${sequence}`);
+        pendingFrame.processing.then(
+          () => response.writeHead(204).end(),
+          (error) => {
+            const failure = error instanceof Error ? error : new Error(String(error));
+            response.once("finish", () => rejectDone(failure));
+            response.writeHead(500).end();
+          },
+        );
+        return;
+      }
       if (sequence === receivedFrames && receivedFrames > 0) {
         log(`[camera-receiver] retry sequence=${sequence}`);
         response.writeHead(204).end();
@@ -90,17 +116,33 @@ export function createCameraFrameReceiver({
         return;
       }
 
-      receivedFrames++;
-      log(
-        `[camera-receiver] frame=${receivedFrames}/${expectedFrames} sequence=${sequence} ` +
-          `bytes=${frame.length} checksum=${checksum}`,
-      );
-      if (receivedFrames === expectedFrames) {
-        response.once("finish", () => {
-          resolveDone({ receivedFrames, bytes: receivedFrames * FRAME_BYTES });
+      const processing = Promise.resolve()
+        .then(() => consumeFrame?.(frame, { run, sequence, checksum }))
+        .then(() => {
+          receivedFrames++;
+          pendingFrame = undefined;
+          log(
+            `[camera-receiver] frame=${receivedFrames}/${expectedFrames} sequence=${sequence} ` +
+              `bytes=${frame.length} checksum=${checksum}`,
+          );
         });
-      }
-      response.writeHead(204).end();
+      pendingFrame = { run, sequence, processing };
+      processing.then(
+        () => {
+          if (receivedFrames === expectedFrames) {
+            response.once("finish", () => {
+              resolveDone({ receivedFrames, bytes: receivedFrames * FRAME_BYTES });
+            });
+          }
+          response.writeHead(204).end();
+        },
+        (error) => {
+          pendingFrame = undefined;
+          const failure = error instanceof Error ? error : new Error(String(error));
+          response.once("finish", () => rejectDone(failure));
+          response.writeHead(500).end();
+        },
+      );
     });
   });
 

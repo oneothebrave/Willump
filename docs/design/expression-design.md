@@ -1,12 +1,10 @@
 # Agent Indicator 威朗普表情设计规范
 
-当前正式方案以 **willump-led-v3** 的[七态动态预览](willump-face-preview.html) study 03 为基准；其中 waiting 已由 `2026.10.16-r3` 替换为用户确认的[问号落地演示](../../output/permission-question-demo.html)，并保留问号[审批提示音](../approval-audio.md)。原表情基线固件为 `2026.10.15-r1`，其 371 条设备逻辑断言与烧录记录见 [表情验收](../offline-validation-2026-10-15.md)。银色 v5 已成为历史方案。
-
-当前 `2026.10.16-r4` 沿用这些表情，并为新 turn 完成增加 [iOS 确认音效](../completion-audio.md)。
+当前正式方案以 **willump-led-v3** 的[七态动态预览](willump-face-preview.html) study 03 为基准；其中 waiting 使用[问号落地演示](../../output/permission-question-demo.html)并配[审批提示音](../approval-audio.md)，新 turn 完成播放 [iOS 确认音效](../completion-audio.md)。
 
 ## 视觉语言
 
-320×240 横屏，以「合金巨兽 努努和威朗普」的电子屏脸为参考。图片由用户提供：thinking1.png、thinking2.png、execute.png、waiting.png、error.png；离线采用用户在 2026-10-15 确认的[叉眼笑脸示意图](offline-cross-eyes-preview.png)，替代容易误解为低电量的电池造型。空闲和完成沿用上一版威朗普预览中的笑脸。
+320×240 横屏，以「合金巨兽 努努和威朗普」的电子屏脸为参考；离线采用[叉眼笑脸示意图](offline-cross-eyes-preview.png)。
 
 深蓝背景 `#060e18`，青蓝主体 `#49d9ff`。点阵间距 4 px，亮芯 3×3 px，外层 5×5 px 使用主体色与背景混合 18% 的暗光。屏幕不绘制装甲边框。表情页底部保留连接点，点击屏幕切换到原有文字调试页。
 
@@ -53,4 +51,4 @@ waiting 使用游戏金色问号的逐帧素材，其造型、大小和时序以
 - `firmware/stackchan/include/question_animation.h`：问号动画时序、坐标与结束保持；逐帧 RGB565 位于 `assets/lol_enemy_missing.rgb565`。
 - `firmware/stackchan/src/logic_tests.cpp`：碰撞反向、40 次触板、2000 帧运动边界、嘴部关键帧、完成保持、协议解析和头部策略。
 
-2026-10-15 串口确认版本、帧缓冲初始化和校准保留；当时 Wi-Fi 仍报告重试。2026-10-16 问号动画已烧录、联网并接收 waiting，423 条本机逻辑断言通过，详见 [本轮记录](../permission-question-animation.md)。烧录和自动逻辑测试不能代替目视确认。
+烧录和自动逻辑测试不能代替实屏目视确认。

@@ -222,7 +222,8 @@ void powerOffSequenceOrdering() {
       [&](int channel) { order.push_back("audio" + std::to_string(channel)); },
       [&] { order.push_back("display"); }, [&] { order.push_back("head"); },
       [&] { order.push_back("power"); });
-  CHECK((order == std::vector<std::string>{"audio0", "audio1", "display", "head", "power"}));
+  CHECK((order ==
+         std::vector<std::string>{"audio0", "audio1", "audio2", "display", "head", "power"}));
 }
 
 void controlCommandHistoryTests() {
