@@ -263,6 +263,13 @@ static void protocolTests() {
     CHECK(message.event == &row);
     CHECK(!strcmp(message.origin, "codex"));
   }
+  CHECK(decode(R"({"kind":"bridge.hello","version":1,"source":"agy-cli-hooks","at":2})").kind ==
+        MessageKind::Hello);
+  const auto agyMessage = decode(
+      R"({"kind":"agent.event","event":{"id":"agy-event-1","at":2,"origin":"agy","type":"turn.started"}})");
+  CHECK(agyMessage.kind == MessageKind::Event);
+  CHECK(agyMessage.event == findEventState("turn.started"));
+  CHECK(!strcmp(agyMessage.origin, "agy"));
   CHECK(decode(R"({"kind":"bridge.hello","version":1,"source":"codex","at":2})").kind ==
         MessageKind::Hello);
   CHECK(

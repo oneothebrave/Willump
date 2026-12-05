@@ -1,24 +1,64 @@
-# 正常使用 Codex CLI 同步硬件状态
+# 正常使用 Antigravity CLI (`agy`) 同步硬件状态
 
-## 日常使用
+## 日常使用（默认 `agy-cli-hooks`）
 
-终端一保持运行，终端二正常使用 CLI：
+终端一保持运行，终端二正常使用 `agy`：
 
 ```sh
 npm start
 # 另一终端：
-codex
+agy
 ```
 
-首次使用或换电脑时，先安装通知 hooks 并在 CLI 的 `/hooks` 审核信任，详见下方安装说明。
-正常交互式使用无需测试 prompt。
-`npm start` 强制选择 codex-hooks，旧 SOURCE 环境变量不会误启动 app-server。
-状态服务默认监听 0.0.0.0:8787，hooks 只监听 127.0.0.1:8788。
-机器人连接 `ws://<电脑局域网IP>:8787/status`。
+首次使用或换电脑时，先运行 `npm run hooks:install` 在项目级 `.agents/hooks.json` 安装通知 hooks（全局安装加 `-- --global`，写入 `~/.gemini/config/hooks.json`；卸载加 `-- --uninstall`）。
+`npm start` 默认使用 `agy-hooks`（`agy-cli-hooks`）。切换到 `agy` 时，StackChan 固件须升级至 `>= 2026.12.05-r1`（旧版 `2026.11.04-r5` 会通过 `bridge.hello` 握手但将 `origin: "agy"` 事件判为非法丢弃）。如需临时切回 Codex CLI hooks，使用 `AGENT_INDICATOR_HOST=0.0.0.0 npm run dev:codex-hooks` 与 `npm run hooks:install:codex`；两者不能直接复用，切换前须先在原终端停止旧服务。
+状态服务默认监听 `0.0.0.0:8787`，hooks 只监听 `127.0.0.1:8788`。
+机器人连接 `ws://<电脑局域网IP或.local主机名>:8787/status`。
 
 启动器检查端口、hooks 配置和网络地址；健康的既有 CLI bridge 会被复用。
 端口被其他来源/服务占用时返回失败，由使用者在原终端停止旧服务。
-不自动修改信任、防火墙、账户配置或开机自启。
+不自动修改全局配置、防火墙、账户配置或开机自启。
+
+## `agy` 接入、隐私与状态映射
+
+`agy` 生命周期 hook → `scripts/agy-hook.mjs` → loopback HTTP（`127.0.0.1:8788/hook`）→ Node bridge（`agy-cli-hooks`）→ `agent.event`（`origin: "agy"`）→ 硬件。
+通知脚本只提取事件名、`conversationId`、工具名、调用 ID、步序号、终止原因枚举和脱敏布尔标记（`has_error`、`may_require_approval`）。`lastUserInput`、`toolCall.args`、`error` 原文、`transcriptPath`、`cwd`、`workspacePaths` 均不离开本机内存。
+脚本 HTTP 超时 300ms、总期限 800ms，`hooks.json` 超时 2 秒；非 `PreToolUse` 事件始终输出 `{}` 并以退出码 0 退出。`PreToolUse` 使用锚定正则仅匹配已知内置工具（不拦截未知或 MCP 工具）：仅对已校验落在真实工作区/artifact 目录内（解析含悬空链接在内的符号链接，且不区分大小写排除任意层级的 `.git/`、`.agents/` 等自定义目录及 `hooks.json`/`mcp_config.json` 写入）的读写及沙箱内命令输出 `{"decision":"allow"}`；对 `BypassSandbox: true`、工作区外读写、符号链接/悬空链接逃逸、缺失工作区或路径、受保护配置写入、未知工具或解析失败均 fail-closed 输出 `{"decision":"ask"}`（尊重 `agy` 的 Always Allow 缓存）。
+
+| `agy` Hook / 信号 | 统一事件 / 状态 |
+| --- | --- |
+| `SessionStart` | 信息记录，不抢占已有会话 |
+| `PreInvocation` | `turn.started`（新轮次）或 `reasoning.started` / `thinking` |
+| `PreToolUse`：`ask_question` | `approval.requested` / `waiting`（金色问号 + 提示音） |
+| `PreToolUse`：`run_command` 且 `BypassSandbox: true`（或参数缺失） | `approval.requested` / `waiting`（金色问号 + 提示音） |
+| `PreToolUse`：`read_file`/`edit_file`/`write_file` 越界、符号链接逃逸、无工作区或写入 `.git/`/`hooks.json` | `approval.requested` / `waiting`（金色问号 + 提示音） |
+| `PreToolUse`：`run_command`（沙箱内） | `command.started` / `running` |
+| `PreToolUse`：`edit_file` / `write_file`（工作区内非受保护路径） | `file.change` / `editing` |
+| `PreToolUse`：`search_web` | `search.started` / `searching` |
+| `PreToolUse`：其他工具 | `tool.started` / `tool` |
+| `PostToolUse` | 移除对应调用，立即恢复剩余等待/活跃工具或 `thinking` |
+| `PostInvocation` | 按当前活动恢复，无工具时 `thinking` |
+| `Stop`：`NO_TOOL_CALL` / `INJECTED_RESPONSE` 且 `fully_idle === false` | 保持主会话绑定与 `tool.started` 执行态，不提前发 `done` 或被异步子代理抢占 |
+| `Stop`：`NO_TOOL_CALL` / `INJECTED_RESPONSE`（`fully_idle !== false` 且无错） | `turn.completed` / `done` |
+| `Stop`：`USER_CANCELED` | `thread.idle` / `idle` |
+| `Stop`：`ERROR` / 各类上限 / `TERMINAL_CUSTOM_HOOK` / `has_error` | `turn.failed` / `error` |
+| `Stop`：其他未知原因 | `thread.idle` / `idle`（不误报成功） |
+
+说明：
+- 活跃轮次期间忽略其他 `conversationId`（防止子代理独立会话提前触发 `Stop` 污染主会话）；主会话 `Stop` 后，若未设置 `AGENT_INDICATOR_HOOK_SESSION_ID`，新会话的 `PreInvocation` 可自动接管绑定。
+- 已知边界：`agy` 尚无独立 `PermissionRequest` hook；已勾选过 Always Allow 的提权命令仍会短暂显示金色问号并在 `PostToolUse` 恢复，批准后的耗时提权命令在 `PostToolUse` 到达前保持问号状态。不靠静默超时猜测审批或结束。
+
+---
+
+## 备用来源：Codex CLI Hooks（`codex-cli-hooks`）
+
+以下命令保留用于需要临时切回 Codex CLI 的场景（`npm run dev:codex-hooks`）：
+
+```sh
+npm run dev:codex-hooks
+# 另一终端：
+codex
+```
 
 ## 接入与隐私
 

@@ -6,6 +6,7 @@ import {
 } from "./statusBroadcaster";
 import { createCodexSource } from "./sources/codexSource";
 import { createMockSource } from "./sources/mockSource";
+import { createAgyHooksSource } from "./sources/agyHooksSource";
 import { createCodexHooksSource } from "./sources/codexHooksSource";
 import type { StatusSource } from "./sources/statusSource";
 
@@ -26,6 +27,9 @@ startBridge(statusSource, {
 });
 
 function createStatusSource(name: string): StatusSource {
+  if (name === "agy-hooks") {
+    return createAgyHooksSource();
+  }
   if (name === "codex-hooks") {
     return createCodexHooksSource();
   }

@@ -12,7 +12,7 @@ export type AgentState =
   | "sleepy"
   | "sleep";
 
-export type AgentEventOrigin = "mock" | "codex";
+export type AgentEventOrigin = "mock" | "codex" | "agy";
 
 export type AgentEventType =
   | "turn.started"
@@ -73,7 +73,7 @@ export const agentEventTypes: AgentEventType[] = [
   "inactivity.sleep",
 ];
 
-export const agentEventOrigins: AgentEventOrigin[] = ["mock", "codex"];
+export const agentEventOrigins: AgentEventOrigin[] = ["mock", "codex", "agy"];
 
 export const stateMeta: Record<AgentState, StateMeta> = {
   idle: {

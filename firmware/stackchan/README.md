@@ -1,8 +1,8 @@
 # StackChan 固件
 
 目标设备 M5StackChan ESP32-S3，320×240 横屏、16MB Flash、Quad PSRAM。
-当前源码版本为 `2026.11.04-r5`，默认环境为 `willump-runtime`；真机版本以串口验收为准。
-USB 用于烧录/串口，日常状态通过 Wi-Fi WebSocket 获取；电脑端运行 `npm start` 和普通 Codex CLI。
+当前源码版本为 `2026.12.05-r1`，默认环境为 `willump-runtime`；真机版本以串口验收为准。
+USB 用于烧录/串口，日常状态通过 Wi-Fi WebSocket 获取；电脑端运行 `npm start` 和 `agy`（备用来源支持 Codex CLI）。
 相关行为说明见 [设计规范](../../docs/design/expression-design.md)、[头部说明](../../docs/head-motion.md)、
 [问号动画](../../docs/permission-question-animation.md)、[审批提示音](../../docs/approval-audio.md) 与
 [Turn 完成音效](../../docs/completion-audio.md)。
@@ -49,7 +49,7 @@ editing/tool 使用执行造型，searching/speaking 使用思考，sleepy/sleep
 
 ## 配置与协议
 
-版本 1 接收 `bridge.hello`、`agent.event` 和 `device.command`，并在合法 hello 后发送
+版本 1 接收 `bridge.hello`、`agent.event`（`origin` 支持 `agy`、`codex`、`mock`）和 `device.command`，并在合法 hello 后发送
 `device.hello`、在命令入队后发送 `device.command.ack`；13 个事件和 TypeScript 映射一致。
 命令 ID 上限 64 字节，重复 ID 可以再次 ACK，但只执行一次；命令不会缓存或在重连后重放。
 连接 `ws://<电脑局域网IP或.local主机名>:8787/status`，不能填写 127.0.0.1 或 0.0.0.0。
@@ -138,13 +138,13 @@ npm run posture:calibrate
 ## 固件回归
 
 logic-test 在 ESP32 上运行纯头部策略、动画关键帧、控制协议解析、去重和完成展示策略。
-不初始化舵机、Wi-Fi、NVS。当前断言总数为 509，串口须输出
-`LOGIC_TEST_RESULT checks=509 failures=0`；结束后恢复正式固件。
+不初始化舵机、Wi-Fi、NVS。当前断言总数为 513，串口须输出
+`LOGIC_TEST_RESULT checks=513 failures=0`；结束后恢复正式固件。
 
 ```sh
 export PLATFORMIO_CORE_DIR="$PWD/.tmp/platformio"
 .tmp/hardware-venv/bin/python -m platformio run -d firmware/stackchan -e logic-test -t upload --upload-port /dev/cu.usbmodemXXXX
-.tmp/hardware-venv/bin/python scripts/read-device.py --port /dev/cu.usbmodemXXXX --seconds 5 --expect 'LOGIC_TEST_RESULT checks=509 failures=0'
+.tmp/hardware-venv/bin/python scripts/read-device.py --port /dev/cu.usbmodemXXXX --seconds 5 --expect 'LOGIC_TEST_RESULT checks=513 failures=0'
 npm run firmware:upload -- --port /dev/cu.usbmodemXXXX
 .tmp/hardware-venv/bin/python scripts/read-device.py --port /dev/cu.usbmodemXXXX --seconds 5 --send v
 ```

@@ -47,7 +47,7 @@
 
 本机回归覆盖固件逻辑断言及实际 HeadMotion 的模拟硬件断言，包括两种初始姿态、全部协议事件、
 控制命令校验与去重、关机顺序、迟就绪舵机、断线/重连、故障重试限额和时钟回绕；固件逻辑断言输出为
-`LOGIC_TEST_RESULT checks=509 failures=0`。
+`LOGIC_TEST_RESULT checks=513 failures=0`。
 运行方法见 [本机测试](../firmware/stackchan/test/native/README.md)。
 反馈与目标有少量差异，不表示角度经过外部测量。
 

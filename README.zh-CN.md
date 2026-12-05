@@ -2,11 +2,11 @@
 
 [English](README.md) · **简体中文**
 
-Willump 将 Codex CLI 的工作状态变成 M5StackChan ESP32-S3 上的动画实体助手。它会显示当前
+Willump 将 Antigravity CLI（`agy`）的工作状态变成 M5StackChan ESP32-S3 上的动画实体助手。它会显示当前
 Agent 状态、播放审批与完成提示音，并在本地 bridge 连接后抬头。
 
 ```text
-Codex CLI hooks
+Antigravity CLI（agy）hooks
   → 本地 hook 接收端（127.0.0.1:8788）
   → Node.js bridge
   → WebSocket 状态流（:8787/status）
@@ -28,7 +28,7 @@ Codex CLI hooks
 ## 环境要求
 
 - Node.js 24 和 npm。
-- 支持 hooks 的 Codex CLI。
+- 支持生命周期 hooks 的 Antigravity CLI（`agy`）；Codex CLI hooks 作为备用来源保留。
 - 16 MB Flash、Quad PSRAM 的 M5StackChan ESP32-S3。
 - 电脑与机器人位于可互访的局域网；机器人使用 2.4 GHz Wi-Fi。
 - 仅在构建、备份或烧录固件时需要 PlatformIO 和 esptool。
@@ -44,10 +44,9 @@ npm ci
 npm run hooks:install
 ```
 
-安装器会把项目级通知合并到 `.codex/hooks.json`，保留其他处理器。在本项目启动 Codex，打开
-`/hooks`，审核并信任这些定义。配置文件存在不代表 hooks 已被信任。
+安装器会在 `.agents/hooks.json` 中写入 `willump-indicator` 分组，保留其他无关 hooks。
 
-如果希望在其他仓库中使用 Codex 时也驱动 Willump，改用用户级安装：
+如果希望在其他仓库中使用 `agy` 时也驱动 Willump，改用全局安装（`~/.gemini/config/hooks.json`）：
 
 ```sh
 npm run hooks:install -- --uninstall
@@ -93,12 +92,12 @@ ACK 表示固件已校验命令并成功放入主循环队列，不表示设备�
 不匹配、没有已注册固件、零确认、部分确认或超时都会给出明确诊断；除非所有目标都确认，否则退出码
 非零。
 
-### 3. 正常运行 Codex
+### 3. 正常运行 `agy`
 
-进入已经安装并信任 hooks 的仓库：
+进入已经安装 hooks 的仓库：
 
 ```sh
-codex
+agy
 ```
 
 不需要测试 prompt 或浏览器窗口。bridge 会把真实 CLI 生命周期事件发布给机器人。
@@ -178,9 +177,10 @@ CLI 进程退出的自动检测目前只完整支持 Windows。其他系统若�
 | `npm run build`          | TypeScript 检查与 Vite 生产构建                  |
 | `npm run test:contract`  | 检查项目消费的 Codex app-server schema 判别值    |
 | `npm run format`         | 格式化项目自有 TS/JS 和浏览器预览源码            |
-| `npm run dev`            | 启动可选的浏览器模拟器                           |
-| `npm run dev:mock`       | 使用自动 mock 事件启动 bridge                    |
-| `npm run dev:app-server` | 启动独立的 app-server 开发来源                   |
+| `npm run dev`             | 启动可选的浏览器模拟器                           |
+| `npm run dev:mock`        | 使用自动 mock 事件启动 bridge                    |
+| `npm run dev:codex-hooks` | 启动备用的 Codex CLI hooks 来源                  |
+| `npm run dev:app-server`  | 启动独立的 Codex app-server 开发来源             |
 
 头部本机测试和 PlatformIO 环境见
 [firmware/stackchan/test/native/README.md](firmware/stackchan/test/native/README.md) 与

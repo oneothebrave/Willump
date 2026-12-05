@@ -5,6 +5,8 @@ dist/
 .tmp/
 .codex/hooks.json
 .codex/hooks.json.*.bak
+.agents/hooks.json
+.agents/hooks.json.*.bak
 .pio/
 firmware/stackchan/include/config.local.h
 

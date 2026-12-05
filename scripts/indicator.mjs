@@ -6,6 +6,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const DEFAULT_CLI_BRIDGE_SOURCE = "agy-cli-hooks";
+const CLI_BRIDGE_SOURCES = new Set([DEFAULT_CLI_BRIDGE_SOURCE, "codex-cli-hooks"]);
 const CONTROL_PATH = "/control/poweroff";
 const CONTROL_HEADER = "x-willump-control";
 const CONTROL_VALUE = "poweroff";
@@ -131,7 +133,7 @@ export async function powerOff(config) {
     );
     return 1;
   }
-  if (bridge.source !== "codex-cli-hooks") {
+  if (!CLI_BRIDGE_SOURCES.has(bridge.source)) {
     console.error(
       `[关机] bridge 来源为 ${typeof bridge.source === "string" ? bridge.source : "未知"}，不是 CLI bridge；未发送关机命令。`,
     );
@@ -192,9 +194,11 @@ export async function inspect(config) {
   const bridgeOK =
     bridge?.ok === true &&
     bridge.service === "agent-indicator-bridge" &&
-    bridge.source === "codex-cli-hooks";
-  const hooksOK = hooks?.ok === true && hooks.source === "codex-cli-hooks";
-  return { bridge, hooks, ready: bridgeOK && hooksOK, bridgeOK, hooksOK };
+    CLI_BRIDGE_SOURCES.has(bridge.source);
+  const hooksOK = hooks?.ok === true && CLI_BRIDGE_SOURCES.has(hooks.source);
+  const sameSource = bridgeOK && hooksOK && bridge.source === hooks.source;
+  const defaultSourceReady = sameSource && bridge.source === DEFAULT_CLI_BRIDGE_SOURCE;
+  return { bridge, hooks, ready: sameSource, defaultSourceReady, bridgeOK, hooksOK };
 }
 
 // Only meaningful diagnostics affect logging; polling timestamps are noise.
@@ -225,9 +229,9 @@ export function createDiagnosticReporter(write = report) {
 }
 
 function report(status) {
-  console.log(
-    `[诊断] CLI bridge ${status.bridgeOK ? "正常" : "不可用或来源不匹配"}；hooks 接收端 ${status.hooksOK ? "正常" : "不可用或来源不匹配"}`,
-  );
+  const bridgeLabel = status.bridgeOK ? `正常（${status.bridge.source}）` : "不可用或来源不匹配";
+  const hooksLabel = status.hooksOK ? `正常（${status.hooks.source}）` : "不可用或来源不匹配";
+  console.log(`[诊断] CLI bridge ${bridgeLabel}；hooks 接收端 ${hooksLabel}`);
   if (status.bridgeOK) {
     const count = status.bridge.clients;
     const devices = status.bridge.devices;
@@ -284,38 +288,58 @@ function report(status) {
   }
 }
 
+function hasAgyHookCommand(parsed) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return false;
+  }
+  return Object.values(parsed).some((spec) => {
+    if (!spec || typeof spec !== "object" || spec.enabled === false) {
+      return false;
+    }
+    return Object.values(spec).some((entries) => {
+      if (!Array.isArray(entries)) {
+        return false;
+      }
+      return entries.some((entry) => {
+        if (!entry || typeof entry !== "object") {
+          return false;
+        }
+        if (typeof entry.command === "string" && entry.command.includes("agy-hook.mjs")) {
+          return true;
+        }
+        return (
+          Array.isArray(entry.hooks) &&
+          entry.hooks.some(
+            (hook) => typeof hook?.command === "string" && hook.command.includes("agy-hook.mjs"),
+          )
+        );
+      });
+    });
+  });
+}
+
 async function localChecks(config) {
-  const locations = [
-    join(root, ".codex", "hooks.json"),
-    join(process.env.CODEX_HOME || join(homedir(), ".codex"), "hooks.json"),
-  ];
+  const configDir = process.env.ANTIGRAVITY_CONFIG_DIR || join(homedir(), ".gemini", "config");
+  const locations = [join(root, ".agents", "hooks.json"), join(configDir, "hooks.json")];
   console.log(`[配置] 项目根目录：${root}`);
   for (const [index, path] of locations.entries()) {
-    console.log(`[配置] ${index === 0 ? "项目" : "用户级"} hooks 路径：${path}`);
+    console.log(`[配置] ${index === 0 ? "项目" : "全局"} agy hooks 路径：${path}`);
   }
   for (const [index, path] of locations.entries()) {
     try {
       const parsed = JSON.parse(await readFile(path, "utf8"));
-      const found = Object.values(parsed.hooks ?? {}).some(
-        (groups) =>
-          Array.isArray(groups) &&
-          groups.some((group) =>
-            group.hooks?.some(
-              (hook) => typeof hook.command === "string" && hook.command.includes("codex-hook.mjs"),
-            ),
-          ),
-      );
+      const found = hasAgyHookCommand(parsed);
       console.log(
-        `[配置] ${index === 0 ? "项目" : "用户级"} hooks：${found ? "发现通知脚本配置" : "未发现通知脚本配置"}`,
+        `[配置] ${index === 0 ? "项目" : "全局"} agy hooks：${found ? "发现通知脚本配置" : "未发现通知脚本配置"}`,
       );
     } catch (error) {
       console.log(
-        `[配置] ${index === 0 ? "项目" : "用户级"} hooks：${error.code === "ENOENT" ? "未安装" : "无法读取或 JSON 无效"}`,
+        `[配置] ${index === 0 ? "项目" : "全局"} agy hooks：${error.code === "ENOENT" ? "未安装" : "无法读取或 JSON 无效"}`,
       );
     }
   }
   console.log(
-    "[配置] 文件存在不代表 CLI 已信任。若没有事件，在 CLI 的 /hooks 中审核；需要安装时运行 npm run hooks:install。",
+    "[配置] 需要安装或更新 agy 通知 hooks 时运行 npm run hooks:install（全局加 -- --global）。",
   );
   if (["127.0.0.1", "localhost", "::1"].includes(config.host)) {
     console.log(
@@ -335,7 +359,7 @@ async function localChecks(config) {
   }
   if (config.hookPort !== 8788) {
     console.log(
-      `[注意] 自定义 hooks 端口 ${config.hookPort}，运行 Codex 的终端也必须设置相同 AGENT_INDICATOR_HOOK_PORT。`,
+      `[注意] 自定义 hooks 端口 ${config.hookPort}，运行 agy 的终端也必须设置相同 AGENT_INDICATOR_HOOK_PORT。`,
     );
   }
 }
@@ -386,11 +410,17 @@ export async function main(args = process.argv.slice(2)) {
   if (args.includes("--check")) {
     return status.ready ? 0 : 1;
   }
-  if (status.ready) {
+  if (status.defaultSourceReady) {
     console.log(
-      "[启动] CLI bridge 已在运行，复用现有服务，不创建第二个实例。现在可在另一终端正常运行 codex。",
+      "[启动] CLI bridge 已在运行，复用现有服务，不创建第二个实例。现在可在另一终端正常运行 agy。",
     );
     return 0;
+  }
+  if (status.ready) {
+    console.error(
+      `[启动失败] 当前正在运行的是 ${status.bridge.source}，不能复用于默认 ${DEFAULT_CLI_BRIDGE_SOURCE}。请先在原终端按 Ctrl+C 停止旧服务，再运行 npm start。`,
+    );
+    return 1;
   }
   const ports = await Promise.all([
     canBind(config.host, config.port),
@@ -416,7 +446,7 @@ export async function main(args = process.argv.slice(2)) {
     throw new Error("缺少项目依赖，请先在项目目录运行 npm install。");
   }
   process.env.AGENT_INDICATOR_HOST = config.host;
-  console.log("[启动] 启动 CLI bridge；此终端保持运行，Ctrl+C 停止。另一终端运行 codex。");
+  console.log("[启动] 启动 CLI bridge；此终端保持运行，Ctrl+C 停止。另一终端运行 agy。");
   await tsImport(pathToFileURL(join(root, "server", "cli.ts")).href, import.meta.url);
   const reportChanges = createDiagnosticReporter();
   let busy = false;

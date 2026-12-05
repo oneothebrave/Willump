@@ -2,12 +2,12 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Willump turns Codex CLI activity into an animated, physical status companion on an M5StackChan
-ESP32-S3. It shows the current agent state, plays approval and completion cues, and raises its head
-while the local bridge is connected.
+Willump turns Antigravity CLI (`agy`) activity into an animated, physical status companion on an
+M5StackChan ESP32-S3. It shows the current agent state, plays approval and completion cues, and
+raises its head while the local bridge is connected.
 
 ```text
-Codex CLI hooks
+Antigravity CLI (agy) hooks
   → local hook receiver (127.0.0.1:8788)
   → Node.js bridge
   → WebSocket status stream (:8787/status)
@@ -33,7 +33,7 @@ Codex CLI hooks
 ## Requirements
 
 - Node.js 24 and npm.
-- A Codex CLI version with hooks support.
+- Antigravity CLI (`agy`) with lifecycle hooks support (Codex CLI hooks remain available as a fallback source).
 - M5StackChan ESP32-S3 with 16 MB flash and Quad PSRAM.
 - A mutually reachable local network; the device uses 2.4 GHz Wi-Fi.
 - PlatformIO and esptool only when building, backing up, or flashing firmware.
@@ -49,11 +49,10 @@ npm ci
 npm run hooks:install
 ```
 
-The installer merges project-local notifications into `.codex/hooks.json` and preserves unrelated
-handlers. Start Codex in this repository, open `/hooks`, and review and trust the definitions. A
-configuration file on disk does not mean the hooks have been trusted.
+The installer writes the `willump-indicator` hook group into `.agents/hooks.json` and preserves
+unrelated hooks.
 
-To drive Willump while Codex is running in other repositories, use a user-level installation instead:
+To drive Willump while `agy` is running in other repositories, use a global installation instead:
 
 ```sh
 npm run hooks:install -- --uninstall
@@ -101,12 +100,12 @@ bridge, wrong bridge source, no registered firmware, zero acknowledgements, part
 acknowledgements, or a timeout produces a diagnostic and a nonzero exit status unless every target
 acknowledges.
 
-### 3. Run Codex normally
+### 3. Run `agy` normally
 
-In a repository where the hooks are installed and trusted:
+In a repository where the hooks are installed:
 
 ```sh
-codex
+agy
 ```
 
 No test prompt or browser window is needed. The bridge publishes real CLI lifecycle events to the
@@ -196,9 +195,10 @@ health diagnostics and an explicit session reset when a dead CLI remains bound.
 | `npm run build`          | TypeScript checking and Vite production build                        |
 | `npm run test:contract`  | Check the consumed Codex app-server schema discriminants             |
 | `npm run format`         | Format project-owned TS/JS and browser-preview sources               |
-| `npm run dev`            | Run the optional browser simulator                                   |
-| `npm run dev:mock`       | Run the bridge with generated mock events                            |
-| `npm run dev:app-server` | Run the separate app-server development source                       |
+| `npm run dev`             | Run the optional browser simulator                                   |
+| `npm run dev:mock`        | Run the bridge with generated mock events                            |
+| `npm run dev:codex-hooks` | Run the fallback Codex CLI hooks bridge source                       |
+| `npm run dev:app-server`  | Run the separate Codex app-server development source                 |
 
 Head-motion native tests and PlatformIO environments are documented in
 [firmware/stackchan/test/native/README.md](firmware/stackchan/test/native/README.md) and

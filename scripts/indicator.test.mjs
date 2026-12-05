@@ -65,9 +65,7 @@ async function stubBridge(source, control, host = "127.0.0.1") {
   const server = await listener((request, response) => {
     if (request.url === "/health") {
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(
-        JSON.stringify({ ok: true, service: "agent-indicator-bridge", source }),
-      );
+      response.end(JSON.stringify({ ok: true, service: "agent-indicator-bridge", source }));
       return;
     }
     received = {
@@ -156,6 +154,38 @@ test("health bounds stalled responses and detects occupied ports", async () => {
   }
 });
 
+test("default start rejects reusing a running codex-cli-hooks bridge", async () => {
+  const bridgeStub = await stubBridge("codex-cli-hooks", (_req, res) => {
+    res.writeHead(404).end("{}");
+  });
+  const hooksStub = await listener((req, res) => {
+    if (req.url === "/health") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({ ok: true, source: "codex-cli-hooks", sessionId: null, accepted: 0 }),
+      );
+      return;
+    }
+    res.writeHead(404).end("{}");
+  });
+  try {
+    const config = { port: bridgeStub.port, hookPort: hooksStub.address().port };
+    const startRun = child(config);
+    assert.equal((await startRun.ended)[0], 1, startRun.output());
+    assert.match(startRun.output(), /codex-cli-hooks/);
+    assert.match(startRun.output(), /不能复用于默认 agy-cli-hooks/);
+    assert.doesNotMatch(startRun.output(), /复用现有服务/);
+
+    // doctor still recognizes and reports the running fallback source.
+    const doctorRun = child(config, "--check");
+    assert.equal((await doctorRun.ended)[0], 0, doctorRun.output());
+    assert.match(doctorRun.output(), /正常（codex-cli-hooks）/);
+  } finally {
+    await closeStub(bridgeStub.server);
+    await closeStub(hooksStub);
+  }
+});
+
 test("foreign service conflict does not terminate the occupied server", async () => {
   const server = await listener((_req, res) =>
     res.end(JSON.stringify({ ok: true, source: "mock" })),
@@ -177,10 +207,7 @@ test(
   { timeout: 20000 },
   async () => {
     const noBridgePort = await freePort();
-    const noBridge = child(
-      { port: noBridgePort, hookPort: await freePort() },
-      "--poweroff",
-    );
+    const noBridge = child({ port: noBridgePort, hookPort: await freePort() }, "--poweroff");
     assert.equal((await noBridge.ended)[0], 1, noBridge.output());
     assert.match(noBridge.output(), /未找到正在运行的本地 bridge/);
 
@@ -218,15 +245,12 @@ test(
       await closeStub(noDevices.server);
     }
 
-    const allAcknowledged = await stubBridge("codex-cli-hooks", (_request, response) => {
+    const allAcknowledged = await stubBridge("agy-cli-hooks", (_request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify({ ok: true, target: 2, acknowledged: 2, timedOut: 0 }));
     });
     try {
-      const run = child(
-        { port: allAcknowledged.port, hookPort: await freePort() },
-        "--poweroff",
-      );
+      const run = child({ port: allAcknowledged.port, hookPort: await freePort() }, "--poweroff");
       assert.equal((await run.ended)[0], 0, run.output());
       assert.match(run.output(), /目标 2 台，已确认 2 台，超时 0 台/);
       assert.match(run.output(), /ACK 只表示已调度/);
@@ -268,10 +292,7 @@ test(
       );
     });
     try {
-      const run = child(
-        { port: zeroAcknowledged.port, hookPort: await freePort() },
-        "--poweroff",
-      );
+      const run = child({ port: zeroAcknowledged.port, hookPort: await freePort() }, "--poweroff");
       assert.equal((await run.ended)[0], 1, run.output());
       assert.match(run.output(), /目标 1 台，已确认 0 台，超时 1 台/);
     } finally {
@@ -378,13 +399,16 @@ test(
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           id: "startup-test",
-          hook_event_name: "UserPromptSubmit",
-          session_id: "test-session",
-          turn_id: "test-turn",
+          hook_event_name: "PreInvocation",
+          conversation_id: "test-session",
         }),
       });
       assert.equal(response.status, 200);
+      assert.equal((await inspect(config)).bridge.source, "agy-cli-hooks");
       assert.equal((await inspect(config)).bridge.latestAgentEvent.type, "turn.started");
+      assert.equal((await inspect(config)).bridge.latestAgentEvent.origin, "agy");
+      const currentTurnId = (await inspect(config)).hooks.turnId;
+      assert.ok(currentTurnId);
       const rejected = await fetch(`http://127.0.0.1:${config.hookPort}/session/reset`, {
         method: "POST",
         headers: { "content-type": "application/json", origin: "http://example.test" },
@@ -394,7 +418,7 @@ test(
       const stale = await fetch(`http://127.0.0.1:${config.hookPort}/session/reset`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ expectedSessionId: "stale", expectedTurnId: "test-turn" }),
+        body: JSON.stringify({ expectedSessionId: "stale", expectedTurnId: currentTurnId }),
       });
       assert.equal(stale.status, 409);
       const oldTurn = await fetch(`http://127.0.0.1:${config.hookPort}/session/reset`, {

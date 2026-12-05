@@ -81,8 +81,16 @@ inline DecodedMessage decodeStatusMessage(const uint8_t* payload, size_t length,
   JsonObjectConst event = doc["event"].as<JsonObjectConst>();
   const auto* mapping = findEventState(event["type"] | "");
   const char* origin = event["origin"] | "";
+  const char* normalizedOrigin = nullptr;
+  if (!strcmp(origin, "codex")) {
+    normalizedOrigin = "codex";
+  } else if (!strcmp(origin, "agy")) {
+    normalizedOrigin = "agy";
+  } else if (!strcmp(origin, "mock")) {
+    normalizedOrigin = "mock";
+  }
   if (!mapping || !event["id"].is<const char*>() || !event["at"].is<double>() ||
-      (strcmp(origin, "mock") && strcmp(origin, "codex")) ||
+      !normalizedOrigin ||
       (!event["label"].isUnbound() && !event["label"].is<const char*>()) ||
       (!event["detail"].isUnbound() && !event["detail"].is<const char*>())) {
     return {MessageKind::BadEvent};
@@ -92,7 +100,7 @@ inline DecodedMessage decodeStatusMessage(const uint8_t* payload, size_t length,
   if (!id[0] || strlen(id) > PresentationPolicy::MAX_EVENT_ID_BYTES || !isfinite(at)) {
     return {MessageKind::BadEvent};
   }
-  DecodedMessage message{MessageKind::Event, mapping, !strcmp(origin, "codex") ? "codex" : "mock"};
+  DecodedMessage message{MessageKind::Event, mapping, normalizedOrigin};
   strcpy(message.id, id);
   message.at = at;
   return message;

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentEventTypes, mapEventToState } from "../src/domain/agentStatus";
+import { agentEventOrigins, agentEventTypes, mapEventToState } from "../src/domain/agentStatus";
 import {
   DEVICE_COMMAND_ACTION_POWEROFF,
   DEVICE_COMMAND_ACTION_POSTURE_REMINDER,
@@ -32,6 +32,31 @@ test("firmware implements all and only the shared AgentEvent mappings", () => {
       mapEventToState({ id: "parity", at: 0, origin: "mock", type }, "idle"),
     );
   }
+});
+
+test("firmware accepts all and only the shared AgentEvent origins", () => {
+  const header = readFileSync(
+    new URL("../firmware/stackchan/include/status_message.h", import.meta.url),
+    "utf8",
+  );
+  const origins = [...header.matchAll(/!strcmp\(origin,\s*"([^"]+)"\)/g)].map((match) => match[1]);
+  assert.deepEqual([...origins].sort(), [...agentEventOrigins].sort());
+  for (const origin of agentEventOrigins) {
+    assert.equal(
+      isStatusMessage({
+        kind: "agent.event",
+        event: { id: `origin-${origin}`, at: 1, origin, type: "turn.started" },
+      }),
+      true,
+    );
+  }
+  assert.equal(
+    isStatusMessage({
+      kind: "agent.event",
+      event: { id: "origin-bad", at: 1, origin: "unknown", type: "turn.started" },
+    }),
+    false,
+  );
 });
 
 test("default firmware build selects the Willump runtime", () => {
