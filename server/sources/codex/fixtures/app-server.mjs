@@ -24,15 +24,25 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     });
     if (mode !== "timeout") {
       emit({ id: request.id, result: {} });
+      setImmediate(() => {
+        emit({
+          method: "item/reasoning/textDelta",
+          params: { threadId: "thread", turnId: "turn" },
+        });
+        emit({
+          method: "turn/completed",
+          params: { threadId: "thread", turn: { id: "turn", status: "completed" } },
+        });
+      });
+      return;
     }
-    const lag = mode === "timeout" ? 1000 : 0;
     setTimeout(
       () =>
         emit({
           method: "item/reasoning/textDelta",
           params: { threadId: "thread", turnId: "turn" },
         }),
-      lag + 350,
+      75,
     );
     setTimeout(
       () =>
@@ -40,7 +50,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
           method: "turn/completed",
           params: { threadId: "thread", turn: { id: "turn", status: "completed" } },
         }),
-      lag + 600,
+      90,
     );
   }
 });

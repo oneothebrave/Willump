@@ -38,7 +38,7 @@ export function settings(env = process.env) {
 }
 
 // Bound response size and deadline, including a server that sends headers but stalls.
-export function health(host, port) {
+export function health(host, port, timeoutMs = 1000) {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (result) => {
@@ -70,13 +70,13 @@ export function health(host, port) {
     const timer = setTimeout(() => {
       finish(null);
       healthRequest.destroy();
-    }, 1000);
+    }, timeoutMs);
     healthRequest.on("error", () => finish(null));
     healthRequest.end();
   });
 }
 
-export function controlPowerOff(host, port) {
+export function controlPowerOff(host, port, timeoutMs = CONTROL_TIMEOUT_MS) {
   return new Promise((resolve) => {
     let settled = false;
     let timer;
@@ -119,30 +119,38 @@ export function controlPowerOff(host, port) {
     timer = setTimeout(() => {
       finish(null);
       controlRequest.destroy();
-    }, CONTROL_TIMEOUT_MS);
+    }, timeoutMs);
     controlRequest.on("error", () => finish(null));
     controlRequest.end();
   });
 }
 
-export async function powerOff(config) {
-  const bridge = await health(config.probeHost, config.port);
+export async function powerOff(
+  config,
+  {
+    controlTimeoutMs = CONTROL_TIMEOUT_MS,
+    healthTimeoutMs = 1000,
+    log = console.log,
+    error = console.error,
+  } = {},
+) {
+  const bridge = await health(config.probeHost, config.port, healthTimeoutMs);
   if (bridge?.ok !== true || bridge.service !== "agent-indicator-bridge") {
-    console.error(
+    error(
       `[关机] 未找到正在运行的本地 bridge（${config.probeHost}:${config.port}）。请先启动 willump；--poweroff 不会自动启动服务，且控制接口只接受回环地址。`,
     );
     return 1;
   }
   if (!CLI_BRIDGE_SOURCES.has(bridge.source)) {
-    console.error(
+    error(
       `[关机] bridge 来源为 ${typeof bridge.source === "string" ? bridge.source : "未知"}，不是 CLI bridge；未发送关机命令。`,
     );
     return 1;
   }
 
-  const response = await controlPowerOff(config.probeHost, config.port);
+  const response = await controlPowerOff(config.probeHost, config.port, controlTimeoutMs);
   if (!response) {
-    console.error("[关机] bridge 未在限定时间内返回确认结果；设备状态未知，未重试。");
+    error("[关机] bridge 未在限定时间内返回确认结果；设备状态未知，未重试。");
     return 1;
   }
 
@@ -157,22 +165,22 @@ export async function powerOff(config) {
     acknowledged < 0 ||
     timedOut < 0
   ) {
-    console.error("[关机] bridge 返回了无法识别的确认结果。");
+    error("[关机] bridge 返回了无法识别的确认结果。");
     return 1;
   }
 
   if (target === 0) {
-    console.error("[关机] bridge 没有已注册的固件设备；未发送任何命令。");
+    error("[关机] bridge 没有已注册的固件设备；未发送任何命令。");
     return 1;
   }
 
-  console.log(`[关机] 目标 ${target} 台，已确认 ${acknowledged} 台，超时 ${timedOut} 台。`);
+  log(`[关机] 目标 ${target} 台，已确认 ${acknowledged} 台，超时 ${timedOut} 台。`);
   if (response.status === 200 && acknowledged === target && timedOut === 0) {
-    console.log("[关机] 所有目标设备已接受命令并排队执行；ACK 只表示已调度，不表示设备已经断电。");
+    log("[关机] 所有目标设备已接受命令并排队执行；ACK 只表示已调度，不表示设备已经断电。");
     return 0;
   }
 
-  console.error("[关机] 部分或全部设备未确认；设备可能没有执行关机。");
+  error("[关机] 部分或全部设备未确认；设备可能没有执行关机。");
   return 1;
 }
 

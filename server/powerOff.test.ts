@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { once } from "node:events";
@@ -32,7 +32,7 @@ function postPostureReminder(port: number) {
   });
 }
 
-async function startBridge(powerOffAckTimeoutMs = 100) {
+async function startBridge(powerOffAckTimeoutMs = 500) {
   const port = await freePort();
   const bridge = createBridgeServer({
     host: "127.0.0.1",
@@ -54,7 +54,7 @@ async function connectDevice(port: number) {
 
 async function registerDevice(device: WebSocket) {
   device.send(JSON.stringify(createDeviceHelloMessage()));
-  await delay(20);
+  await delay(8);
 }
 
 function postPowerOff(
@@ -74,368 +74,370 @@ async function closeBridge(bridge: ReturnType<typeof createBridgeServer>, socket
   await new Promise<void>((resolve) => bridge.close(resolve));
 }
 
-test("control endpoint requires loopback, POST, exact path, and the CLI header", async () => {
-  assert.equal(isLoopbackAddress("127.0.0.1"), true);
-  assert.equal(isLoopbackAddress("::1"), true);
-  assert.equal(isLoopbackAddress("::ffff:127.0.0.1"), true);
-  assert.equal(isLoopbackAddress("192.168.1.5"), false);
-  assert.equal(isLoopbackAddress(undefined), false);
+describe("powerOff and posture control", { concurrency: true }, () => {
+  test("control endpoint requires loopback, POST, exact path, and the CLI header", async () => {
+    assert.equal(isLoopbackAddress("127.0.0.1"), true);
+    assert.equal(isLoopbackAddress("::1"), true);
+    assert.equal(isLoopbackAddress("::ffff:127.0.0.1"), true);
+    assert.equal(isLoopbackAddress("192.168.1.5"), false);
+    assert.equal(isLoopbackAddress(undefined), false);
 
-  const { bridge, port } = await startBridge();
-  try {
-    const wrongPath = await postPowerOff(port, { path: "/control/other" });
-    assert.equal(wrongPath.status, 404);
+    const { bridge, port } = await startBridge();
+    try {
+      const wrongPath = await postPowerOff(port, { path: "/control/other" });
+      assert.equal(wrongPath.status, 404);
 
-    const wrongMethod = await postPowerOff(port, { method: "GET" });
-    assert.equal(wrongMethod.status, 405);
+      const wrongMethod = await postPowerOff(port, { method: "GET" });
+      assert.equal(wrongMethod.status, 405);
 
-    const missingHeader = await postPowerOff(port, { headers: {} });
-    assert.equal(missingHeader.status, 403);
+      const missingHeader = await postPowerOff(port, { headers: {} });
+      assert.equal(missingHeader.status, 403);
 
-    const wrongHeader = await postPowerOff(port, {
-      headers: { [POWER_OFF_CONTROL_HEADER]: "other" },
-    });
-    assert.equal(wrongHeader.status, 403);
+      const wrongHeader = await postPowerOff(port, {
+        headers: { [POWER_OFF_CONTROL_HEADER]: "other" },
+      });
+      assert.equal(wrongHeader.status, 403);
 
-    const browserOrigin = await postPowerOff(port, {
-      headers: {
-        [POWER_OFF_CONTROL_HEADER]: POWER_OFF_CONTROL_VALUE,
-        origin: "http://example.test",
-      },
-    });
-    assert.equal(browserOrigin.status, 403);
+      const browserOrigin = await postPowerOff(port, {
+        headers: {
+          [POWER_OFF_CONTROL_HEADER]: POWER_OFF_CONTROL_VALUE,
+          origin: "http://example.test",
+        },
+      });
+      assert.equal(browserOrigin.status, 403);
 
-    const preflight = await postPowerOff(port, {
-      method: "OPTIONS",
-      headers: {
-        origin: "http://example.test",
-        "access-control-request-method": "POST",
-        "access-control-request-headers": POWER_OFF_CONTROL_HEADER,
-      },
-    });
-    assert.equal(preflight.status, 405);
-  } finally {
-    await closeBridge(bridge, []);
-  }
-});
+      const preflight = await postPowerOff(port, {
+        method: "OPTIONS",
+        headers: {
+          origin: "http://example.test",
+          "access-control-request-method": "POST",
+          "access-control-request-headers": POWER_OFF_CONTROL_HEADER,
+        },
+      });
+      assert.equal(preflight.status, 405);
+    } finally {
+      await closeBridge(bridge, []);
+    }
+  });
 
-test("no registered firmware returns a clear no-device result", async () => {
-  const { bridge, port } = await startBridge();
-  try {
-    const response = await postPowerOff(port);
-    assert.equal(response.status, 503);
-    assert.deepEqual(await response.json(), {
-      ok: false,
-      target: 0,
-      acknowledged: 0,
-      timedOut: 0,
-      error: "no_registered_devices",
-    });
-  } finally {
-    await closeBridge(bridge, []);
-  }
-});
+  test("no registered firmware returns a clear no-device result", async () => {
+    const { bridge, port } = await startBridge();
+    try {
+      const response = await postPowerOff(port);
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), {
+        ok: false,
+        target: 0,
+        acknowledged: 0,
+        timedOut: 0,
+        error: "no_registered_devices",
+      });
+    } finally {
+      await closeBridge(bridge, []);
+    }
+  });
 
-test("all registered devices acknowledge with one unique command each", async () => {
-  const { bridge, port } = await startBridge();
-  const first = await connectDevice(port);
-  const second = await connectDevice(port);
-  try {
-    await registerDevice(first);
-    await registerDevice(second);
-    const firstCommand = once(first, "message");
-    const secondCommand = once(second, "message");
-    const responsePromise = postPowerOff(port);
-    const [[firstRaw], [secondRaw]] = await Promise.all([firstCommand, secondCommand]);
-    const firstMessage = JSON.parse(firstRaw.toString());
-    const secondMessage = JSON.parse(secondRaw.toString());
+  test("all registered devices acknowledge with one unique command each", async () => {
+    const { bridge, port } = await startBridge();
+    const first = await connectDevice(port);
+    const second = await connectDevice(port);
+    try {
+      await registerDevice(first);
+      await registerDevice(second);
+      const firstCommand = once(first, "message");
+      const secondCommand = once(second, "message");
+      const responsePromise = postPowerOff(port);
+      const [[firstRaw], [secondRaw]] = await Promise.all([firstCommand, secondCommand]);
+      const firstMessage = JSON.parse(firstRaw.toString());
+      const secondMessage = JSON.parse(secondRaw.toString());
 
-    assert.equal(firstMessage.kind, "device.command");
-    assert.equal(firstMessage.version, 1);
-    assert.equal(firstMessage.action, "poweroff");
-    assert.equal(secondMessage.kind, "device.command");
-    assert.equal(secondMessage.action, "poweroff");
-    assert.notEqual(firstMessage.id, secondMessage.id);
-    assert.ok(firstMessage.id.length > 0 && firstMessage.id.length <= 64);
+      assert.equal(firstMessage.kind, "device.command");
+      assert.equal(firstMessage.version, 1);
+      assert.equal(firstMessage.action, "poweroff");
+      assert.equal(secondMessage.kind, "device.command");
+      assert.equal(secondMessage.action, "poweroff");
+      assert.notEqual(firstMessage.id, secondMessage.id);
+      assert.ok(firstMessage.id.length > 0 && firstMessage.id.length <= 64);
 
-    first.send(
-      JSON.stringify(
-        createDeviceCommandAckMessage({
-          id: firstMessage.id,
-          action: DEVICE_COMMAND_ACTION_POWEROFF,
-        }),
-      ),
-    );
-    second.send(
-      JSON.stringify(
-        createDeviceCommandAckMessage({
-          id: secondMessage.id,
-          action: DEVICE_COMMAND_ACTION_POWEROFF,
-        }),
-      ),
-    );
+      first.send(
+        JSON.stringify(
+          createDeviceCommandAckMessage({
+            id: firstMessage.id,
+            action: DEVICE_COMMAND_ACTION_POWEROFF,
+          }),
+        ),
+      );
+      second.send(
+        JSON.stringify(
+          createDeviceCommandAckMessage({
+            id: secondMessage.id,
+            action: DEVICE_COMMAND_ACTION_POWEROFF,
+          }),
+        ),
+      );
 
-    const response = await responsePromise;
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), {
-      ok: true,
-      target: 2,
-      acknowledged: 2,
-      timedOut: 0,
-    });
-  } finally {
-    await closeBridge(bridge, [first, second]);
-  }
-});
+      const response = await responsePromise;
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), {
+        ok: true,
+        target: 2,
+        acknowledged: 2,
+        timedOut: 0,
+      });
+    } finally {
+      await closeBridge(bridge, [first, second]);
+    }
+  });
 
-test("wrong and duplicate acknowledgements do not corrupt the count", async () => {
-  const { bridge, port } = await startBridge();
-  const device = await connectDevice(port);
-  try {
-    await registerDevice(device);
-    const commandEvent = once(device, "message");
-    const responsePromise = postPowerOff(port);
-    const [raw] = await commandEvent;
-    const command = JSON.parse(raw.toString());
+  test("wrong and duplicate acknowledgements do not corrupt the count", async () => {
+    const { bridge, port } = await startBridge();
+    const device = await connectDevice(port);
+    try {
+      await registerDevice(device);
+      const commandEvent = once(device, "message");
+      const responsePromise = postPowerOff(port);
+      const [raw] = await commandEvent;
+      const command = JSON.parse(raw.toString());
 
-    device.send(
-      JSON.stringify({
-        kind: "device.command.ack",
-        version: 1,
-        id: command.id,
-        action: "reboot",
-      }),
-    );
-    device.send(
-      JSON.stringify(
-        createDeviceCommandAckMessage({
+      device.send(
+        JSON.stringify({
+          kind: "device.command.ack",
+          version: 1,
           id: command.id,
-          action: DEVICE_COMMAND_ACTION_POWEROFF,
+          action: "reboot",
         }),
-      ),
-    );
-    device.send(
-      JSON.stringify(
-        createDeviceCommandAckMessage({
-          id: command.id,
-          action: DEVICE_COMMAND_ACTION_POWEROFF,
-        }),
-      ),
-    );
+      );
+      device.send(
+        JSON.stringify(
+          createDeviceCommandAckMessage({
+            id: command.id,
+            action: DEVICE_COMMAND_ACTION_POWEROFF,
+          }),
+        ),
+      );
+      device.send(
+        JSON.stringify(
+          createDeviceCommandAckMessage({
+            id: command.id,
+            action: DEVICE_COMMAND_ACTION_POWEROFF,
+          }),
+        ),
+      );
 
-    const response = await responsePromise;
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), {
-      ok: true,
-      target: 1,
-      acknowledged: 1,
-      timedOut: 0,
-    });
-  } finally {
-    await closeBridge(bridge, [device]);
-  }
-});
+      const response = await responsePromise;
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), {
+        ok: true,
+        target: 1,
+        acknowledged: 1,
+        timedOut: 0,
+      });
+    } finally {
+      await closeBridge(bridge, [device]);
+    }
+  });
 
-test("partial acknowledgements return nonzero status with accurate counts", async () => {
-  const { bridge, port } = await startBridge();
-  const first = await connectDevice(port);
-  const second = await connectDevice(port);
-  try {
-    await registerDevice(first);
-    await registerDevice(second);
-    const firstCommand = once(first, "message");
-    const secondCommand = once(second, "message");
-    const responsePromise = postPowerOff(port);
-    const [[firstRaw]] = await Promise.all([firstCommand, secondCommand]);
-    const command = JSON.parse(firstRaw.toString());
+  test("partial acknowledgements return nonzero status with accurate counts", async () => {
+    const { bridge, port } = await startBridge(35);
+    const first = await connectDevice(port);
+    const second = await connectDevice(port);
+    try {
+      await registerDevice(first);
+      await registerDevice(second);
+      const firstCommand = once(first, "message");
+      const secondCommand = once(second, "message");
+      const responsePromise = postPowerOff(port);
+      const [[firstRaw]] = await Promise.all([firstCommand, secondCommand]);
+      const command = JSON.parse(firstRaw.toString());
 
-    first.send(
-      JSON.stringify(
-        createDeviceCommandAckMessage({
-          id: command.id,
-          action: DEVICE_COMMAND_ACTION_POWEROFF,
-        }),
-      ),
-    );
+      first.send(
+        JSON.stringify(
+          createDeviceCommandAckMessage({
+            id: command.id,
+            action: DEVICE_COMMAND_ACTION_POWEROFF,
+          }),
+        ),
+      );
 
-    const response = await responsePromise;
-    assert.equal(response.status, 504);
-    assert.deepEqual(await response.json(), {
-      ok: false,
-      target: 2,
-      acknowledged: 1,
-      timedOut: 1,
-      error: "incomplete_acknowledgements",
-    });
-  } finally {
-    await closeBridge(bridge, [first, second]);
-  }
-});
+      const response = await responsePromise;
+      assert.equal(response.status, 504);
+      assert.deepEqual(await response.json(), {
+        ok: false,
+        target: 2,
+        acknowledged: 1,
+        timedOut: 1,
+        error: "incomplete_acknowledgements",
+      });
+    } finally {
+      await closeBridge(bridge, [first, second]);
+    }
+  });
 
-test("timeout, late ACK, and close during wait are bounded and accurate", async () => {
-  const { bridge, port } = await startBridge(80);
-  const device = await connectDevice(port);
-  try {
-    await registerDevice(device);
-    const firstCommand = once(device, "message");
-    const firstResponsePromise = postPowerOff(port);
-    const [firstRaw] = await firstCommand;
-    const firstCommandMessage = JSON.parse(firstRaw.toString());
+  test("timeout, late ACK, and close during wait are bounded and accurate", async () => {
+    const { bridge, port } = await startBridge(30);
+    const device = await connectDevice(port);
+    try {
+      await registerDevice(device);
+      const firstCommand = once(device, "message");
+      const firstResponsePromise = postPowerOff(port);
+      const [firstRaw] = await firstCommand;
+      const firstCommandMessage = JSON.parse(firstRaw.toString());
 
-    const firstResponse = await firstResponsePromise;
-    assert.equal(firstResponse.status, 504);
-    assert.deepEqual(await firstResponse.json(), {
-      ok: false,
-      target: 1,
-      acknowledged: 0,
-      timedOut: 1,
-      error: "incomplete_acknowledgements",
-    });
+      const firstResponse = await firstResponsePromise;
+      assert.equal(firstResponse.status, 504);
+      assert.deepEqual(await firstResponse.json(), {
+        ok: false,
+        target: 1,
+        acknowledged: 0,
+        timedOut: 1,
+        error: "incomplete_acknowledgements",
+      });
 
-    device.send(
-      JSON.stringify(
-        createDeviceCommandAckMessage({
-          id: firstCommandMessage.id,
-          action: DEVICE_COMMAND_ACTION_POWEROFF,
-        }),
-      ),
-    );
+      device.send(
+        JSON.stringify(
+          createDeviceCommandAckMessage({
+            id: firstCommandMessage.id,
+            action: DEVICE_COMMAND_ACTION_POWEROFF,
+          }),
+        ),
+      );
 
-    const secondCommand = once(device, "message");
-    const secondResponsePromise = postPowerOff(port);
-    const [secondRaw] = await secondCommand;
-    const secondCommandMessage = JSON.parse(secondRaw.toString());
-    device.send(
-      JSON.stringify(
-        createDeviceCommandAckMessage({
-          id: secondCommandMessage.id,
-          action: DEVICE_COMMAND_ACTION_POWEROFF,
-        }),
-      ),
-    );
-    const secondResponse = await secondResponsePromise;
-    assert.equal(secondResponse.status, 200);
+      const secondCommand = once(device, "message");
+      const secondResponsePromise = postPowerOff(port);
+      const [secondRaw] = await secondCommand;
+      const secondCommandMessage = JSON.parse(secondRaw.toString());
+      device.send(
+        JSON.stringify(
+          createDeviceCommandAckMessage({
+            id: secondCommandMessage.id,
+            action: DEVICE_COMMAND_ACTION_POWEROFF,
+          }),
+        ),
+      );
+      const secondResponse = await secondResponsePromise;
+      assert.equal(secondResponse.status, 200);
 
-    const thirdCommand = once(device, "message");
-    const thirdResponsePromise = postPowerOff(port, {
-      headers: { [POWER_OFF_CONTROL_HEADER]: POWER_OFF_CONTROL_VALUE },
-    });
-    await thirdCommand;
-    device.close();
-    const thirdResponse = await thirdResponsePromise;
-    assert.equal(thirdResponse.status, 504);
-    assert.deepEqual(await thirdResponse.json(), {
-      ok: false,
-      target: 1,
-      acknowledged: 0,
-      timedOut: 1,
-      error: "incomplete_acknowledgements",
-    });
-  } finally {
-    await closeBridge(bridge, [device]);
-  }
-});
+      const thirdCommand = once(device, "message");
+      const thirdResponsePromise = postPowerOff(port, {
+        headers: { [POWER_OFF_CONTROL_HEADER]: POWER_OFF_CONTROL_VALUE },
+      });
+      await thirdCommand;
+      device.close();
+      const thirdResponse = await thirdResponsePromise;
+      assert.equal(thirdResponse.status, 504);
+      assert.deepEqual(await thirdResponse.json(), {
+        ok: false,
+        target: 1,
+        acknowledged: 0,
+        timedOut: 1,
+        error: "incomplete_acknowledgements",
+      });
+    } finally {
+      await closeBridge(bridge, [device]);
+    }
+  });
 
-test("posture reminder endpoint sends only the fixed reminder action", async () => {
-  const { bridge, port } = await startBridge();
-  const device = await connectDevice(port);
-  try {
-    await registerDevice(device);
-    const commandEvent = once(device, "message");
-    const responsePromise = postPostureReminder(port);
-    const [raw] = await commandEvent;
-    const command = JSON.parse(raw.toString());
+  test("posture reminder endpoint sends only the fixed reminder action", async () => {
+    const { bridge, port } = await startBridge();
+    const device = await connectDevice(port);
+    try {
+      await registerDevice(device);
+      const commandEvent = once(device, "message");
+      const responsePromise = postPostureReminder(port);
+      const [raw] = await commandEvent;
+      const command = JSON.parse(raw.toString());
 
-    assert.equal(command.kind, "device.command");
-    assert.equal(command.action, DEVICE_COMMAND_ACTION_POSTURE_REMINDER);
-    assert.deepEqual(Object.keys(command).sort(), ["action", "id", "kind", "version"]);
-    let settled = false;
-    responsePromise.then(() => {
-      settled = true;
-    });
-    device.send(
-      JSON.stringify(
-        createDeviceCommandAckMessage({
-          id: command.id,
-          action: DEVICE_COMMAND_ACTION_POWEROFF,
-        }),
-      ),
-    );
-    await delay(20);
-    assert.equal(settled, false);
-    device.send(
-      JSON.stringify(
-        createDeviceCommandAckMessage({
-          id: command.id,
-          action: DEVICE_COMMAND_ACTION_POSTURE_REMINDER,
-        }),
-      ),
-    );
+      assert.equal(command.kind, "device.command");
+      assert.equal(command.action, DEVICE_COMMAND_ACTION_POSTURE_REMINDER);
+      assert.deepEqual(Object.keys(command).sort(), ["action", "id", "kind", "version"]);
+      let settled = false;
+      responsePromise.then(() => {
+        settled = true;
+      });
+      device.send(
+        JSON.stringify(
+          createDeviceCommandAckMessage({
+            id: command.id,
+            action: DEVICE_COMMAND_ACTION_POWEROFF,
+          }),
+        ),
+      );
+      await delay(20);
+      assert.equal(settled, false);
+      device.send(
+        JSON.stringify(
+          createDeviceCommandAckMessage({
+            id: command.id,
+            action: DEVICE_COMMAND_ACTION_POSTURE_REMINDER,
+          }),
+        ),
+      );
 
-    const response = await responsePromise;
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), {
-      ok: true,
-      target: 1,
-      acknowledged: 1,
-      timedOut: 0,
-    });
-  } finally {
-    await closeBridge(bridge, [device]);
-  }
-});
+      const response = await responsePromise;
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), {
+        ok: true,
+        target: 1,
+        acknowledged: 1,
+        timedOut: 0,
+      });
+    } finally {
+      await closeBridge(bridge, [device]);
+    }
+  });
 
-test("only registered devices are targets and commands are never replayed", async () => {
-  const { bridge, port } = await startBridge(60);
-  const observer = await connectDevice(port);
-  const registered = await connectDevice(port);
-  const observerMessages: unknown[] = [];
-  observer.on("message", (data) => observerMessages.push(JSON.parse(data.toString())));
-  try {
-    await registerDevice(registered);
-    const commandEvent = once(registered, "message");
-    const responsePromise = postPowerOff(port);
-    await commandEvent;
-    await delay(20);
-    assert.equal(
-      observerMessages.some(
-        (message) =>
-          typeof message === "object" &&
-          message !== null &&
-          (message as { kind?: string }).kind === "device.command",
-      ),
-      false,
-    );
-    const response = await responsePromise;
-    assert.equal(response.status, 504);
-    assert.deepEqual(await response.json(), {
-      ok: false,
-      target: 1,
-      acknowledged: 0,
-      timedOut: 1,
-      error: "incomplete_acknowledgements",
-    });
+  test("only registered devices are targets and commands are never replayed", async () => {
+    const { bridge, port } = await startBridge(30);
+    const observer = await connectDevice(port);
+    const registered = await connectDevice(port);
+    const observerMessages: unknown[] = [];
+    observer.on("message", (data) => observerMessages.push(JSON.parse(data.toString())));
+    try {
+      await registerDevice(registered);
+      const commandEvent = once(registered, "message");
+      const responsePromise = postPowerOff(port);
+      await commandEvent;
+      await delay(20);
+      assert.equal(
+        observerMessages.some(
+          (message) =>
+            typeof message === "object" &&
+            message !== null &&
+            (message as { kind?: string }).kind === "device.command",
+        ),
+        false,
+      );
+      const response = await responsePromise;
+      assert.equal(response.status, 504);
+      assert.deepEqual(await response.json(), {
+        ok: false,
+        target: 1,
+        acknowledged: 0,
+        timedOut: 1,
+        error: "incomplete_acknowledgements",
+      });
 
-    registered.close();
-    await once(registered, "close");
+      registered.close();
+      await once(registered, "close");
 
-    const reconnect = await connectDevice(port);
-    const reconnectMessages: unknown[] = [];
-    reconnect.on("message", (data) => reconnectMessages.push(JSON.parse(data.toString())));
-    await registerDevice(reconnect);
-    await delay(100);
-    assert.equal(
-      reconnectMessages.some(
-        (message) =>
-          typeof message === "object" &&
-          message !== null &&
-          (message as { kind?: string }).kind === "device.command",
-      ),
-      false,
-    );
-    reconnect.close();
-    await once(reconnect, "close");
-  } finally {
-    await closeBridge(bridge, [observer, registered]);
-  }
+      const reconnect = await connectDevice(port);
+      const reconnectMessages: unknown[] = [];
+      reconnect.on("message", (data) => reconnectMessages.push(JSON.parse(data.toString())));
+      await registerDevice(reconnect);
+      await delay(30);
+      assert.equal(
+        reconnectMessages.some(
+          (message) =>
+            typeof message === "object" &&
+            message !== null &&
+            (message as { kind?: string }).kind === "device.command",
+        ),
+        false,
+      );
+      reconnect.close();
+      await once(reconnect, "close");
+    } finally {
+      await closeBridge(bridge, [observer, registered]);
+    }
+  });
 });

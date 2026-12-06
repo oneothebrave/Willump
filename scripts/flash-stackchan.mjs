@@ -121,7 +121,7 @@ export async function main(args = process.argv.slice(2)) {
   return 1;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   process.exitCode = await main().catch((error) => {
     console.error(`[固件] ${error instanceof Error ? error.message : "未知错误"}`);
     return 1;

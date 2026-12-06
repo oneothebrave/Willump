@@ -23,30 +23,33 @@ agy
 
 `agy` 生命周期 hook → `scripts/agy-hook.mjs` → loopback HTTP（`127.0.0.1:8788/hook`）→ Node bridge（`agy-cli-hooks`）→ `agent.event`（`origin: "agy"`）→ 硬件。
 通知脚本只提取事件名、`conversationId`、工具名、调用 ID、步序号、终止原因枚举和脱敏布尔标记（`has_error`、`may_require_approval`）。`lastUserInput`、`toolCall.args`、`error` 原文、`transcriptPath`、`cwd`、`workspacePaths` 均不离开本机内存。
-脚本 HTTP 超时 300ms、总期限 800ms，`hooks.json` 超时 2 秒；非 `PreToolUse` 事件始终输出 `{}` 并以退出码 0 退出。`PreToolUse` 使用锚定正则仅匹配已知内置工具（不拦截未知或 MCP 工具）：仅对已校验落在真实工作区/artifact 目录内（解析含悬空链接在内的符号链接，且不区分大小写排除任意层级的 `.git/`、`.agents/` 等自定义目录及 `hooks.json`/`mcp_config.json` 写入）的读写及沙箱内命令输出 `{"decision":"allow"}`；对 `BypassSandbox: true`、工作区外读写、符号链接/悬空链接逃逸、缺失工作区或路径、受保护配置写入、未知工具或解析失败均 fail-closed 输出 `{"decision":"ask"}`（尊重 `agy` 的 Always Allow 缓存）。
+脚本 HTTP 超时 300ms、总期限 800ms，`hooks.json` 超时 2 秒；非 `PreToolUse` 事件始终输出 `{}` 并以退出码 0 退出。`PreToolUse` 使用锚定正则仅匹配已知内置工具（不拦截未知或 MCP 工具）：仅对已校验落在真实工作区/artifact 目录内（解析含悬空链接在内的符号链接，且不区分大小写排除任意层级的 `.git/`、`.agents/` 等自定义目录及 `hooks.json`/`mcp_config.json` 写入）的读写及沙箱内非提权命令输出 `{"decision":"allow"}`；对 `BypassSandbox: true`、`sudo`/`eval`、工作区外读写、符号链接/悬空链接逃逸、缺失工作区或路径、受保护配置写入、ask 策略（全局 `enableTerminalSandbox: false` / 人工审核预设 / 禁用自动执行）、命中 `ask`/`deny`（含 `search_web`/`invoke_subagent`）、未知工具或策略/JSON 解析失败（`policyLoadError`）均 fail-closed 输出 `{"decision":"ask"}`（由 `agy` 自身核对 Always Allow 缓存）。工作区 `.agents/settings.json` 仅合并 `ask`/`deny` 限制（不采信其中的 `allow`），受控的全局 `allow` 仅用于消除不含 shell 链式操作符、重定向或未引号 heredoc 的 StackChan 误报等待态。
 
-| `agy` Hook / 信号 | 统一事件 / 状态 |
-| --- | --- |
-| `SessionStart` | 信息记录，不抢占已有会话 |
-| `PreInvocation` | `turn.started`（新轮次）或 `reasoning.started` / `thinking` |
-| `PreToolUse`：`ask_question` | `approval.requested` / `waiting`（金色问号 + 提示音） |
-| `PreToolUse`：`run_command` 且 `BypassSandbox: true`（或参数缺失） | `approval.requested` / `waiting`（金色问号 + 提示音） |
-| `PreToolUse`：`read_file`/`edit_file`/`write_file` 越界、符号链接逃逸、无工作区或写入 `.git/`/`hooks.json` | `approval.requested` / `waiting`（金色问号 + 提示音） |
-| `PreToolUse`：`run_command`（沙箱内） | `command.started` / `running` |
-| `PreToolUse`：`edit_file` / `write_file`（工作区内非受保护路径） | `file.change` / `editing` |
-| `PreToolUse`：`search_web` | `search.started` / `searching` |
-| `PreToolUse`：其他工具 | `tool.started` / `tool` |
-| `PostToolUse` | 移除对应调用，立即恢复剩余等待/活跃工具或 `thinking` |
-| `PostInvocation` | 按当前活动恢复，无工具时 `thinking` |
-| `Stop`：`NO_TOOL_CALL` / `INJECTED_RESPONSE` 且 `fully_idle === false` | 保持主会话绑定与 `tool.started` 执行态，不提前发 `done` 或被异步子代理抢占 |
-| `Stop`：`NO_TOOL_CALL` / `INJECTED_RESPONSE`（`fully_idle !== false` 且无错） | `turn.completed` / `done` |
-| `Stop`：`USER_CANCELED` | `thread.idle` / `idle` |
-| `Stop`：`ERROR` / 各类上限 / `TERMINAL_CUSTOM_HOOK` / `has_error` | `turn.failed` / `error` |
-| `Stop`：其他未知原因 | `thread.idle` / `idle`（不误报成功） |
+| `agy` Hook / 信号                                                                                                                                                                                   | 统一事件 / 状态                                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `SessionStart`                                                                                                                                                                                      | 信息记录，不抢占已有会话                                                                              |
+| `PreInvocation`                                                                                                                                                                                     | `turn.started`（新轮次）或 `reasoning.started` / `thinking`                                           |
+| `PreToolUse`：`ask_question`                                                                                                                                                                        | `approval.requested` / `waiting`（金色问号 + 提示音）                                                 |
+| `PreToolUse`：`run_command` 且 `BypassSandbox: true`、参数缺失、策略加载失败/处于人工审核、匹配 `ask`/`deny`，或含 `sudo`/`eval`、heredoc（`<<`）/命令替换/链式或重定向等未命中严格全局白名单的命令 | `approval.requested` / `waiting`（金色问号 + 提示音）                                                 |
+| `PreToolUse`：`read_file`/`edit_file`/`write_file` 越界、符号链接逃逸、无工作区、写入 `.git/`/`hooks.json`、策略加载失败或匹配 `ask`/`deny`                                                         | `approval.requested` / `waiting`（金色问号 + 提示音）                                                 |
+| `PreToolUse`：`search_web`                                                                                                                                                                          | `search.started` / `searching`（命中 `deny`/`ask` 或策略加载失败时 `approval.requested` / `waiting`） |
+| `PreToolUse`：`invoke_subagent` / 其他内置工具                                                                                                                                                      | `tool.started` / `tool`（命中 `deny`/`ask` 或策略加载失败时 `approval.requested` / `waiting`）        |
+| `PreToolUse`：`run_command`（沙箱内常规命令或命中严格全局白名单的命令）                                                                                                                             | `command.started` / `running`                                                                         |
+| `PreToolUse`：`edit_file` / `write_file`（工作区内非受保护路径，且非未放行的审核模式写操作）                                                                                                        | `file.change` / `editing`                                                                             |
+| `PostToolUse`                                                                                                                                                                                       | 移除对应调用，立即恢复剩余等待/活跃工具或 `thinking`                                                  |
+| `PostInvocation`                                                                                                                                                                                    | 按当前活动恢复，无工具时 `thinking`                                                                   |
+| `Stop`：`NO_TOOL_CALL` / `INJECTED_RESPONSE` 且 `fully_idle === false`                                                                                                                              | 保持主会话绑定与 `tool.started` 执行态，不提前发 `done` 或被异步子代理抢占                            |
+| `Stop`：`NO_TOOL_CALL` / `INJECTED_RESPONSE`（`fully_idle !== false` 且无错）                                                                                                                       | `turn.completed` / `done`                                                                             |
+| `Stop`：`USER_CANCELED`                                                                                                                                                                             | `thread.idle` / `idle`                                                                                |
+| `Stop`：`ERROR` / 各类上限 / `TERMINAL_CUSTOM_HOOK` / `has_error`                                                                                                                                   | `turn.failed` / `error`                                                                               |
+| `Stop`：其他未知原因                                                                                                                                                                                | `thread.idle` / `idle`（不误报成功）                                                                  |
 
 说明：
+
 - 活跃轮次期间忽略其他 `conversationId`（防止子代理独立会话提前触发 `Stop` 污染主会话）；主会话 `Stop` 后，若未设置 `AGENT_INDICATOR_HOOK_SESSION_ID`，新会话的 `PreInvocation` 可自动接管绑定。
-- 已知边界：`agy` 尚无独立 `PermissionRequest` hook；已勾选过 Always Allow 的提权命令仍会短暂显示金色问号并在 `PostToolUse` 恢复，批准后的耗时提权命令在 `PostToolUse` 到达前保持问号状态。不靠静默超时猜测审批或结束。
+- 已知边界：
+  - `agy` 尚无独立 `PermissionRequest` hook，`PreToolUse` 在 `agy` 云端 Auto 安全评估之前同步触发；因此开启 `Auto` 模式时，提权/待确认命令的金色问号通常会早于终端确认框或命令实际启动约数秒。
+  - 若你在对话内临时选过“仅在本次会话允许某前缀命令”（选项 2，仅保存在 `agy` 进程内存），外部脚本只能读取全局持久化的 `~/.gemini/antigravity-cli/settings.json`、`~/.gemini/config/config.json`（工作区 `.agents/settings.json` 仅补充 `ask`/`deny` 限制）；未进入全局持久化白名单且仍匹配触发条件时，机器人会在 `PostToolUse` 前短暂显示金色问号。不靠静默超时猜测审批或结束。
 
 ---
 

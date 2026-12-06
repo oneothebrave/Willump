@@ -3,6 +3,14 @@ import { request } from "node:http";
 import { hookPayload } from "./hook-payload.mjs";
 import { identifyHookProcess } from "../shared/windows-process.mjs";
 
+function parseHookTimeoutMs(raw) {
+  if (typeof raw !== "string" || raw.trim().length === 0) {
+    return 300;
+  }
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 300;
+}
+
 const deadline = setTimeout(() => finish(), 800);
 let finished = false;
 function finish() {
@@ -43,7 +51,7 @@ process.stdin.on("end", () => {
         path: "/hook",
         method: "POST",
         headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
-        timeout: 300,
+        timeout: parseHookTimeoutMs(process.env.AGENT_INDICATOR_HOOK_TIMEOUT_MS),
       },
       (res) => {
         res.resume();

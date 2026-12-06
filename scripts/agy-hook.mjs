@@ -1,6 +1,6 @@
 // A notification-only agy hook. Never grant elevated tools or emit model context.
 import { request } from "node:http";
-import { agyHookOutput, agyHookPayload } from "./agy-hook-payload.mjs";
+import { agyHookOutput, evaluateAgyHook } from "./agy-hook-payload.mjs";
 
 const isPreToolUseArg = process.argv.includes("--event=PreToolUse");
 let responsePayload = agyHookOutput(undefined, isPreToolUseArg);
@@ -35,8 +35,8 @@ process.stdin.on("data", (chunk) => {
 process.stdin.on("end", () => {
   try {
     const raw = JSON.parse(input);
-    const event = agyHookPayload(raw);
-    responsePayload = agyHookOutput(event, isPreToolUseArg);
+    const { event, output } = evaluateAgyHook(raw, { isPreToolUse: isPreToolUseArg });
+    responsePayload = output;
     const body = JSON.stringify(event);
     const req = request(
       {
